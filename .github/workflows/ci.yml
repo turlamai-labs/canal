@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  engine:
+    # Pure-Racket engine: no display needed. Both CI platforms guard the
+    # contract so a platform-specific regression cannot land on main.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Bogdanp/setup-racket@v1.15
+        with:
+          version: stable
+          distribution: full
+
+      # Family pin: the tagged glaze release this slice was built against
+      # (same pin as the bitsmith/termpilot pipelines at v0.19.0).
+      - name: Install glaze
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+
+      # the updater verifies manifests through the crypto package (libcrypto
+      # FFI bundled with the Racket distribution)
+      - name: Install crypto
+        run: raco pkg install --auto --no-docs --skip-installed crypto
+
+      - name: Version consistency
+        run: bash scripts/check-release-version.sh
+
+      - name: Engine tests
+        run: raco test shared/engine/
+
+      - name: App module tests
+        run: raco test main.rkt shared/engine/main.rkt
+
+      - name: Schema check (zero breaking)
+        run: raco glaze schema check --json
+
+      - name: Entry module compiles
+        run: raco make main.rkt
+
+  # The design-sync job (public/ must not drift from design/prototype/)
+  # starts with the first UI slice — the placeholder public/ has nothing
+  # to drift yet.

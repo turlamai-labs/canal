@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Canal
+GenericName=ECU bus workbench
+Comment=Observe, simulate, diagnose and automate vehicle buses locally
+Exec=Canal
+Icon=site.jrtx.canal
+Terminal=false
+Categories=Development;Electronics;
