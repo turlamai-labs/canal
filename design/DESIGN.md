@@ -23,6 +23,22 @@ below are measured on it in the real WebView. Prototypes stay in
 `prototype/` as the design baseline (tokens are truth there;
 `public/shared.css` is a verbatim copy, CI-enforced).
 
+## Capture review candidate · issue #2
+
+Open [Capture](prototype/index.html) locally. One selection drives trace,
+scope and inspector. Cursor B snaps to the nearest matching frame. Set A
+pins a time across filters. Values use the latest sample at or before
+the cursor, expiring after one nominal period. A gap breaks the line.
+The inspector compares bytes with the prior frame of the same ID and
+physical values with A. No claim about the cause of a missing sample.
+
+The capture is a bounded offline fixture. Its JSON is a review export,
+not an engine replay log. It uses illustrative Intel field definitions
+and does not parse DBC files. Live throughput measurements below belong
+to the existing trace path only. Keep the monitor profile and isolate the
+candidate palette and layout in capture.css until owner review. Shared
+production tokens stay unchanged.
+
 ## Planned core screens
 
 - **Workspace shell** — multi-pane workbench layout, density and theme
@@ -133,6 +149,18 @@ the capture) with engine-side truth (printed by the script).
   verify architecture but never cadence.
 
 ## 打磨记录
+
+- 2026-12-19 · #2 · Owner requested a substantial redesign. First pass
+  combined scope, trace and inspection to keep the timing context visible.
+  Existing load harness moved to trace.html.
+- Second pass separated per-ID cycle from B−A and marked changed bytes
+  with an underline. All three series show units at the cursor.
+- Third pass kept inspection pinned on empty results, disabled empty
+  export and added a single action to recover the fault context.
+  DOM smoke checked the 200 ms gap (nine missing samples), ID isolation,
+  stepping, zoom, theme, empty results, stale samples and replay.
+  Browser layout, pointer use, desktop integration and owner review remain
+  open. See [review steps](README.md).
 
 - 2026-12-19 — first-verification closed on the real product surface:
   production trace view wired to the engine, measured in the real WebView
