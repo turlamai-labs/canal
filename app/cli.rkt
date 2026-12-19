@@ -163,6 +163,9 @@
     (define text (port->string out))
     (close-input-port out)
     (close-input-port err)
+    ;; Status is only meaningful after the wait: without it the answer can
+    ;; still be 'running (CI caught the race the local fast path hid).
+    (subprocess-wait sp)
     (cons (subprocess-status sp) text))
   (define run1 (run-dump))
   (define run2 (run-dump))
@@ -178,5 +181,6 @@
   (define text-bad (port->string out-bad))
   (close-input-port out-bad)
   (close-input-port err-bad)
+  (subprocess-wait sp-bad)
   (check-equal? (subprocess-status sp-bad) 2)
   (check-equal? text-bad ""))

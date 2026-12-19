@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/turlamai/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-> **开发预览——立项骨架。** 引擎 API 面、发布管线、更新签名信任链与设计契约已就位并由 CI 验证；总线引擎、工作台界面与 CLI/MCP 面按下方分期落地。尚未发布任何安装包，今天的产品不声称是一个能用的总线工具。
+> **开发预览——第一环已能跑。** P1 观测种子已上线并由 CI 验证：虚拟总线引擎（有界 latest-wins 环、可计数溢出、cursor 轮询）、家族 DBC 解码、桌面窗口里接真实路由的工作台 trace 面、无头确定性 CLI。首任务验收直接跑在真 WebView 上（`verify.rkt`；压测腿 8 000 msg/s）。尚未发布安装包；硬件适配、诊断栈与 MCP 面按下方分期落地。
 
 ## 为什么是 Canal
 
@@ -21,8 +21,8 @@
 
 | 阶段 | 范围 | 状态 |
 | --- | --- | --- |
-| P0 | 骨架：引擎面、发布管线、设计契约 | 本仓 |
-| P1 | 观测——虚拟总线 + SocketCAN、DBC 解码、trace/图表、日志回放、headless CLI | 待做 |
+| P0 | 骨架：引擎面、发布管线、设计契约 | 完成 |
+| P1 | 观测——虚拟总线 + SocketCAN、DBC 解码、trace/图表、日志回放、headless CLI | 进行中——引擎、CLI、trace 面、首验已测；SocketCAN、日志回放随后 |
 | P2 | 仿真——DBC restbus、交互激励、场景计划 | 待做 |
 | P3 | 诊断——ISO-TP/DoIP 上的 UDS 控制台、会话、安全访问、DID、DTC | 待做 |
 | P4 | 格式与自动化——ARXML/LDF/ODX 导入、日志格式兼容、MCP 服务器、测试生成 | 待做 |

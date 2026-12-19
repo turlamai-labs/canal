@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/turlamai/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-> **Development preview — project skeleton.** The engine surface, release pipeline, update-signing trust chain and design contract exist and are CI-verified. The bus engine, workbench interface and CLI/MCP faces land with the phased slices below. No installers are published yet, and nothing here claims a working bus tool today.
+> **Development preview — first loop runs.** The P1 observe seed is live and CI-verified: a virtual-bus engine (bounded latest-wins ring, counted overflow, cursor polling), DBC decode through the family codec, a workbench trace view over the real routes in the desktop window, and a headless deterministic CLI. First-run acceptance runs against the real WebView (`verify.rkt`; burst leg at 8 000 msg/s). No installers are published yet; hardware adapters, diagnostics and the MCP face land with the phased slices below.
 
 ## Why Canal?
 
@@ -21,8 +21,8 @@ The daily seat of vehicle-bus engineering belongs to a closed, seat-licensed, Wi
 
 | Phase | Scope | State |
 | --- | --- | --- |
-| P0 | Skeleton: engine surface, release pipeline, design contract | this repository |
-| P1 | Observe — virtual bus + SocketCAN, DBC decode, trace/graph, log & replay, headless CLI | pending |
+| P0 | Skeleton: engine surface, release pipeline, design contract | done |
+| P1 | Observe — virtual bus + SocketCAN, DBC decode, trace/graph, log & replay, headless CLI | in progress — engine, CLI, trace view, first-verification measured; SocketCAN, log/replay next |
 | P2 | Simulate — restbus from DBC, interactive stimulus, scenario plans | pending |
 | P3 | Diagnose — UDS console over ISO-TP/DoIP, sessions, security access, DIDs, DTCs | pending |
 | P4 | Formats & automation — ARXML/LDF/ODX import, log-format compatibility, MCP server, test generation | pending |
