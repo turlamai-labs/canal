@@ -1,0 +1,103 @@
+#lang racket/base
+
+;; Non-interactive native-UI acceptance check for Canal.
+;;
+;; Beyond the family scaffold gate (page boots, title and URL commit,
+;; window captures), this drives the FIRST-RUN TASK end to end through
+;; the real WebView: it navigates to `index.html?connect=1` — the
+;; bootstrap query the frontend understands (family product-acceptance
+;; contract; never require a human click) — and asserts from inside the
+;; engine that the page's Connect action actually drove the session:
+;; the virtual bus runs and the ring holds frames. A steady-state window
+;; follows so the capture shows real metrics; engine stats print for the
+;; measurement record in design/DESIGN.md.
+;;
+;; Burst gate: `CANAL_BOOT_DBC=examples/stress.dbc racket verify.rkt`
+;; runs the same task against the 40-message 5 ms fixture (~8 000 msg/s).
+
+(require racket/file
+         racket/format
+         glaze
+         "main.rkt"
+         "shared/engine/bus.rkt"
+         "shared/engine/main.rkt")
+
+(define verdicts '())
+
+(define (deadline-for ms)
+  (+ (current-inexact-milliseconds) ms))
+
+(define (wait-until ok? ms)
+  (let loop ()
+    (cond
+      [(ok?) #t]
+      [(>= (current-inexact-milliseconds) (deadline-for ms)) #f]
+      [else (sleep 0.2) (loop)])))
+
+;; Append the bootstrap query to whatever shape the bootstrap URL has.
+(define (with-connect-query url)
+  (string-append url (if (regexp-match? #rx"\\?" url) "&" "?") "connect=1"))
+
+(define-values (_kind stop)
+  (run-app #:public-dir public
+           #:api api
+           #:title "Canal"
+           #:width 1440
+           #:height 900
+           #:app-id canal-app-id
+           #:window-state #f
+           #:on-ready
+           (lambda (wv url)
+             ;; Gate 1: the shell commits in the real WebView.
+             (define loaded? (wait-until
+                               (lambda () (equal? (webview-title wv) "Canal"))
+                               15000))
+             (define boot-url-ok? (and loaded? (equal? (webview-url wv) url)))
+
+             ;; Gate 2: the first-run task. The page reloads with the
+             ;; bootstrap query and performs the Connect action by
+             ;; itself; the engine session must show it happened.
+             (define connected? #f)
+             (when loaded?
+               (webview-navigate wv (with-connect-query url))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (set! connected?
+                     (wait-until
+                       (lambda ()
+                         (define bus (session-bus (current)))
+                         (and (vbus-running? bus)
+                              (positive? (hash-ref (vbus-stats bus) 'held))))
+                       10000)))
+
+             ;; Steady state: full metric windows plus compositor time.
+             (when connected? (sleep 5.5))
+
+             ;; Gate 3: the capture is visual evidence of the running
+             ;; trace (the metrics strip numbers live in these pixels).
+             (define shot (and connected? (webview-capture! wv)))
+             (when shot (printf "[verify] screenshot = ~a\n" shot))
+
+             ;; Engine-side truth printed for the measurement record.
+             (when connected?
+               (define stats (vbus-stats (session-bus (current))))
+               (printf "[verify] engine stats = ~a\n"
+                       (format "~a" stats)))
+
+             (set! verdicts
+                   (list (cons 'page-loaded loaded?)
+                         (cons 'url boot-url-ok?)
+                         (cons 'first-run-connected connected?)
+                         (cons 'capture (and shot (file-exists? shot)
+                                              (> (file-size shot) 0)))))
+             (webview-close wv))))
+
+(void (stop))
+
+(for ([verdict (in-list verdicts)])
+  (printf "[verify] ~a = ~a\n" (car verdict) (cdr verdict)))
+
+(unless (and (pair? verdicts) (andmap cdr verdicts))
+  (eprintf "[verify] native UI verification failed\n")
+  (exit 1))
+
+(displayln "[verify] ALL PASS")

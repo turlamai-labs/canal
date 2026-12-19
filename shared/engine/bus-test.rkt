@@ -1,0 +1,145 @@
+#lang racket/base
+
+;; Virtual-bus contract tests: ring overflow is latest-wins and counted,
+;; cursor polling never replays, and the tick face is a pure function —
+;; the deterministic contract behind the live thread face.
+
+(require rackunit
+         racket/list
+         json
+         "bus.rkt"
+         "frame.rkt")
+
+;; ---- tick face: pure and deterministic ---------------------------------------
+
+(define demo (make-schedule
+              (list (spec 100 #f 100 'counter 8 "A")
+                    (spec 202 #f 50 'counter 8 "B"))))
+
+;; ---- JSON face: descriptions are jsexpr data -----------------------------------
+;; The bridge encodes route results as jsexpr; a symbol VALUE fails there
+;; (first-run acceptance caught 'kind as a symbol). Pin the whole
+;; description encodes.
+(check-true (jsexpr? (schedule-describe demo)))
+(check-equal? (hash-ref (first (schedule-describe demo)) 'kind) "counter")
+
+;; First emission lands after one period; ties keep spec order; two
+;; identical calls produce identical events (the CLI relies on this).
+(check-equal? (schedule-events demo 120)
+              (list (list 50 (spec 202 #f 50 'counter 8 "B") 1)
+                    (list 100 (spec 100 #f 100 'counter 8 "A") 1)
+                    (list 100 (spec 202 #f 50 'counter 8 "B") 2)))
+(check-equal? (schedule-events demo 120) (schedule-events demo 120))
+;; Until 0: silent bus, no emissions.
+(check-equal? (schedule-events demo 0) '())
+
+;; Counter payloads carry the emission count little-endian.
+(define counter-spec (spec 7 #f 10 'counter 8 "C"))
+(check-equal? (spec-payload counter-spec 1) (bytes 1 0 0 0 0 0 0 0))
+(check-equal? (spec-payload counter-spec 258) (bytes 2 1 0 0 0 0 0 0))
+;; Const payloads are the fixed 0xA5 pattern.
+(check-equal? (spec-payload (spec 9 #f 10 'const 3 "D") 5) (bytes #xA5 #xA5 #xA5))
+
+;; ---- ring: push, seq, overflow -------------------------------------------------
+
+(define (small-bus) (make-vbus #:capacity 4))
+
+;; Empty bus: nothing to poll, cursor unchanged.
+(let-values ([(frames next skipped) (vbus-poll (small-bus) 0 100)])
+  (check-equal? frames '())
+  (check-equal? next 0)
+  (check-equal? skipped 0))
+
+;; Seq is monotonic from 1; poll returns oldest-first.
+(define b1 (small-bus))
+(for ([i (in-range 1 4)])
+  (check-equal? (vbus-push! b1 i (bytes i)) i))
+(let-values ([(frames next skipped) (vbus-poll b1 0 100)])
+  (check-equal? (map frame-seq frames) '(1 2 3))
+  (check-equal? (map frame-id frames) '(1 2 3))
+  (check-equal? next 3)
+  (check-equal? skipped 0))
+
+;; Overflow at capacity: oldest sacrificed, counted, latest-wins.
+(define b2 (small-bus))
+(for ([i (in-range 1 11)])
+  (vbus-push! b2 i (bytes i)))
+(let-values ([(frames next skipped) (vbus-poll b2 0 100)])
+  ;; capacity 4 -> only seq 7..10 are retained.
+  (check-equal? (map frame-seq frames) '(7 8 9 10))
+  (check-equal? skipped 6))
+(let ([stats (vbus-stats b2)])
+  (check-equal? (hash-ref stats 'pushed) 10)
+  (check-equal? (hash-ref stats 'dropped) 6)
+  (check-equal? (hash-ref stats 'held) 4)
+  (check-equal? (hash-ref stats 'oldestSeq) 7))
+
+;; A lagging cursor is told what it lost and resumes from the oldest.
+(define b3 (small-bus))
+(for ([i (in-range 1 11)])
+  (vbus-push! b3 i (bytes i)))
+(let-values ([(frames next skipped) (vbus-poll b3 2 100)])
+  (check-equal? (map frame-seq frames) '(7 8 9 10))
+  (check-equal? skipped 4)
+  (check-equal? next 10))
+;; A caught-up cursor sees nothing new.
+(let-values ([(frames next skipped) (vbus-poll b3 10 100)])
+  (check-equal? frames '())
+  (check-equal? next 10)
+  (check-equal? skipped 0))
+
+;; Limit truncation: polling continues where it stopped.
+(define b4 (make-vbus #:capacity 16))
+(for ([i (in-range 1 9)])
+  (vbus-push! b4 i (bytes i)))
+(let-values ([(f1 c1 s1) (vbus-poll b4 0 3)])
+  (check-equal? (map frame-seq f1) '(1 2 3))
+  (check-equal? c1 3)
+  (check-equal? s1 0)
+  (let-values ([(f2 c2 s2) (vbus-poll b4 c1 3)])
+    (check-equal? (map frame-seq f2) '(4 5 6))
+    (check-equal? c2 6)
+    (let-values ([(f3 c3 s3) (vbus-poll b4 c2 3)])
+      (check-equal? (map frame-seq f3) '(7 8))
+      (check-equal? c3 8))))
+
+;; Extended ids and ts ride through the frame model.
+(define b5 (small-bus))
+(vbus-push! b5 #x1F00315 (bytes 1 2 3) #:extended? #t #:ts 12.5)
+(let-values ([(frames _next _skipped) (vbus-poll b5 0 10)])
+  (define f (car frames))
+  (check-true (frame-extended? f))
+  (check-equal? (frame-id f) #x1F00315)
+  (check-equal? (frame-ts f) 12.5))
+
+;; Clear resets seq and drops; stats agree.
+(vbus-clear! b5)
+(let ([stats (vbus-stats b5)])
+  (check-equal? (hash-ref stats 'pushed) 0)
+  (check-equal? (hash-ref stats 'dropped) 0)
+  (check-equal? (hash-ref stats 'held) 0))
+
+;; ---- wall-clock face: start, observe, stop -----------------------------------
+
+;; The thread face delivers the same ids the schedule declares; stop
+;; freezes the count. Deliberately generous sleeps — this asserts the
+;; delivery contract, not timing precision (the tick face owns that).
+(define b6 (small-bus))
+(vbus-start! b6 demo)
+(check-true (vbus-running? b6))
+(sleep 0.35)
+(vbus-stop! b6)
+(check-false (vbus-running? b6))
+(let-values ([(frames cursor _) (vbus-poll b6 0 100)])
+  (check-true (pair? frames))
+  (check-true (andmap (lambda (f) (if (member (frame-id f) '(100 202)) #t #f))
+                      frames))
+  ;; After stop no new traffic arrives.
+  (let-values ([(frames2 _next2 _skipped2) (vbus-poll b6 cursor 100)])
+    (check-equal? frames2 '())))
+;; Restart is idempotent (no duplicate threads, no error).
+(vbus-start! b6 demo)
+(vbus-start! b6 demo)
+(sleep 0.15)
+(vbus-stop! b6)
+(check-false (vbus-running? b6))

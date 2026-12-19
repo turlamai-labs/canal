@@ -18,6 +18,42 @@
     {
       "method": "POST",
       "path": "/api/app/update-check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bus/interfaces"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bus/connect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bus/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/trace/poll"
+    },
+    {
+      "method": "POST",
+      "path": "/api/trace/clear"
+    },
+    {
+      "method": "POST",
+      "path": "/api/dbc/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/dbc/open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/dbc/load-sample"
+    },
+    {
+      "method": "POST",
+      "path": "/api/trace/decode"
     }
   ],
   "schema": {
@@ -58,6 +94,108 @@
       },
       {
         "errors": [],
+        "name": "busConnect",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busInterfaces",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busStop",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "dbcLoadSample",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "dbcOpen",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "dbcState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
         "name": "health",
         "parameters": [],
         "result": {
@@ -69,6 +207,92 @@
         "errors": [],
         "name": "i18nStrings",
         "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "traceClear",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "traceDecode",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "data",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "tracePoll",
+        "parameters": [
+          {
+            "name": "cursor",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "limit",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
           {
             "name": "lang",
             "type": {

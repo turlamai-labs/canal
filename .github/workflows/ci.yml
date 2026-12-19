@@ -32,6 +32,11 @@ jobs:
       - name: Install crypto
         run: raco pkg install --auto --no-docs --skip-installed crypto
 
+      # Family pin: the dbc commit this slice was built against (same pin
+      # as the release legs; the engine decodes against it).
+      - name: Install dbc
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 
@@ -39,7 +44,7 @@ jobs:
         run: raco test shared/engine/
 
       - name: App module tests
-        run: raco test main.rkt shared/engine/main.rkt
+        run: raco test main.rkt shared/engine/main.rkt app/cli.rkt
 
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json
@@ -47,6 +52,12 @@ jobs:
       - name: Entry module compiles
         run: raco make main.rkt
 
-  # The design-sync job (public/ must not drift from design/prototype/)
-  # starts with the first UI slice — the placeholder public/ has nothing
-  # to drift yet.
+  design-sync:
+    # public/shared.css is a verbatim copy of the token truth source
+    # (design/prototype/shared.css). The design-sync gate turns on with
+    # the first UI slice: the copy must not drift from the truth.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Token copy in sync
+        run: diff design/prototype/shared.css public/shared.css

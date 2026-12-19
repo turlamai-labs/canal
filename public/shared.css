@@ -1,0 +1,374 @@
+/* Canal prototype tokens — the geometry/colour truth source for the
+   workbench UI. Monitor profile (监控档): desaturated surfaces, one
+   restrained accent, tabular numbers in data columns, compact density,
+   data refresh never causes layout jump. Light/dark paired; dark is the
+   default. Semantic names only — decisions live in DESIGN.md. */
+
+:root {
+  color-scheme: dark;
+  --bg: #141414;
+  --bg-alt: #181818;
+  --surface-1: #1c1c1c;
+  --surface-2: #242424;
+  --surface-3: #2c2c2c;
+  --bg-selected: #19364b;
+  --inset: #101010;
+  --border: #454545;
+  --border-strong: #808080;
+  --text: #eeeeee;
+  --muted: #b8b8b8;
+  --accent: #5fa8d3;
+  --accent-foreground: #10161c;
+  --focus: #5fa8d3;
+  --success: #57ab5a;
+  --warning: #c69026;
+  --error: #e5534b;
+  --region: #1a1e22;
+  --region-background: #101316;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f2f2;
+  --bg-alt: #fafafa;
+  --surface-1: #ffffff;
+  --surface-2: #f5f5f5;
+  --surface-3: #ebebeb;
+  --bg-selected: #daeafa;
+  --inset: #ededed;
+  --border: #cdcdcd;
+  --border-strong: #777777;
+  --text: #202020;
+  --muted: #505050;
+  --accent: #1f5f8f;
+  --accent-foreground: #ffffff;
+  --focus: #1f5f8f;
+  --success: #2c7d32;
+  --warning: #8a6116;
+  --error: #b3362e;
+  --region: #e8edf1;
+  --region-background: #f6f8fa;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- shell: header, sidebar, main canvas, subordinate panel -------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+  flex: none;
+}
+
+.topbar .brand {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.topbar .tagline {
+  color: var(--muted);
+  font-size: 12px;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sidebar {
+  width: 168px;
+  flex: none;
+  border-right: 1px solid var(--border);
+  background: var(--bg-alt);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar a {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.sidebar a:hover { background: var(--surface-2); color: var(--text); }
+
+.sidebar a[aria-current="page"] {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px 16px;
+  gap: 12px;
+  overflow: auto;
+}
+
+/* ---- panels --------------------------------------------------------- */
+
+.panel {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.panel > .panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+}
+
+.panel > .panel-body { padding: 12px; }
+
+/* ---- controls -------------------------------------------------------- */
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 12px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+button:hover { background: var(--surface-3); }
+
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-color: transparent;
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button.quiet:hover { background: var(--surface-2); color: var(--text); }
+
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+select, input {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  min-height: 28px;
+}
+
+/* ---- instrumentation strip (monitor profile: numbers tell) ---------- */
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.strip .metric {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.strip .metric b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.strip label { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---- data table (trace) --------------------------------------------- */
+
+table.trace {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.trace th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+table.trace td {
+  padding: 3px 10px;
+  border-bottom: 1px solid var(--bg-alt);
+  white-space: nowrap;
+}
+
+table.trace tbody tr:hover { background: var(--surface-2); }
+
+table.trace tr.selected { background: var(--bg-selected); }
+
+/* Column roles: fixed widths keep refresh from reflowing (监控档). */
+td.c-ts, th.c-ts       { width: 96px; }
+td.c-id, th.c-id       { width: 64px; }
+td.c-name, th.c-name   { width: 128px; font-family: system-ui, sans-serif; }
+td.c-dlc, th.c-dlc     { width: 44px; }
+td.c-data, th.c-data   { width: 248px; }
+td.c-sig, th.c-sig     { font-family: system-ui, sans-serif; }
+
+.hex-error { color: var(--error); }
+
+/* ---- theme toggle (quiet icon button) -------------------------------- */
+
+.theme-toggle {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-toggle svg { width: 16px; height: 16px; }
+
+/* ---- status line ------------------------------------------------------ */
+
+.status {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-alt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+
+/* ---- detail (subordinate panel) -------------------------------------- */
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+  font-size: 13px;
+}
+
+.detail-grid .kv .k { color: var(--muted); font-size: 12px; }
+.detail-grid .kv .v { font-variant-numeric: tabular-nums; }
+
+/* ---- charts (signals) ------------------------------------------------ */
+
+canvas.chart {
+  width: 100%;
+  height: 132px;
+  background: var(--region-background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 2px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chart-head .value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* ---- adapters ---------------------------------------------------------- */
+
+.adapter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.adapter-row:last-child { border-bottom: none; }
+
+.adapter-row .meta { flex: 1; min-width: 0; }
+.adapter-row .meta .name { font-weight: 500; }
+.adapter-row .meta .desc {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.state {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.state.connected { color: var(--success); border-color: var(--success); }
+.state.prototype { color: var(--warning); border-color: var(--warning); }

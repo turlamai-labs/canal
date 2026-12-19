@@ -1,0 +1,210 @@
+#lang racket/base
+
+;; The virtual bus: a bounded latest-wins ring of frames with a global
+;; sequence, cursor-based polling and observable overflow. Overflow drops
+;; the OLDEST retained frame (CAN is latest-wins — the same semantics as
+;; the family SocketCAN transport's receive queue), and every drop is
+;; counted, never silent.
+;;
+;; Determinism split (why the generator has two faces):
+;;   - (schedule-events schedule until-ms) is a pure function over a
+;;     virtual timeline — no threads, no clocks. Tests, CI and the CLI
+;;     consume this face; it is the contract.
+;;   - vbus-start! wraps the same schedule in one wall-clock thread per
+;;     spec for the live workbench. One generator, two clocks.
+
+(require racket/list
+         "frame.rkt")
+
+(provide make-schedule
+         schedule
+         schedule?
+         schedule-specs
+         spec
+         spec?
+         spec-id
+         spec-extended?
+         spec-period-ms
+         spec-dlc
+         spec-name
+         default-schedule
+         schedule-events
+         spec-payload
+         schedule-describe
+         make-vbus
+         vbus?
+         vbus-push!
+         vbus-poll
+         vbus-clear!
+         vbus-stats
+         vbus-oldest-seq
+         vbus-start!
+         vbus-stop!
+         vbus-running?)
+
+;; ---- schedule ----------------------------------------------------------------
+
+;; One periodic message: id, 11/29-bit flag, period in ms, payload kind
+;; and dlc. kind 'counter fills the first four bytes with the emission
+;; count (little-endian, visibly alive and reproducible); 'const sends a
+;; fixed 0xA5 pattern. name is the trace label (DBC message name when
+;; the schedule came from a database).
+(struct spec (id extended? period-ms kind dlc name) #:transparent)
+
+(struct schedule (specs) #:transparent)
+
+(define (make-schedule specs) (schedule specs))
+
+;; The built-in demo traffic (used when no DBC is loaded).
+(define default-schedule
+  (schedule
+   (list (spec 100 #f 100 'counter 8 "EngineState")
+         (spec 202 #f 50 'counter 8 "VehicleSpeed")
+         (spec 513 #f 200 'const 8 "DoorStatus"))))
+
+;; Emissions of one spec on [0, until-ms]: the first tick lands after one
+;; period (a bus that starts silent, then ticks), matching the thread
+;; face. Each event is (list ts spec k) with k the emission count.
+(define (spec-events s until-ms)
+  (let loop ([k 1] [acc '()])
+    (define ts (* k (spec-period-ms s)))
+    (if (> ts until-ms)
+        (reverse acc)
+        (loop (add1 k) (cons (list ts s k) acc)))))
+
+;; Pure tick face: every emission the schedule makes, ordered by time
+;; (stable — ties keep spec order).
+(define (schedule-events schedule until-ms)
+  (sort (append* (for/list ([s (in-list (schedule-specs schedule))])
+                   (spec-events s until-ms)))
+        < #:key car))
+
+(define (spec-payload s k)
+  (define dlc (spec-dlc s))
+  (case (spec-kind s)
+    [(counter)
+     (define b (make-bytes dlc 0))
+     (for ([i (in-range 0 (min 4 dlc))])
+       (bytes-set! b i (bitwise-and (arithmetic-shift k (* -8 i)) #xFF)))
+     b]
+    [(const) (make-bytes dlc #xA5)]
+    [else (make-bytes dlc 0)]))
+
+;; JSON description for the adapters/connect UI. Values must be jsexpr
+;; data: kinds are strings (a symbol value would fail bridge encoding —
+;; caught by the first-run acceptance run, not the route unit tests).
+(define (schedule-describe schedule)
+  (for/list ([s (in-list (schedule-specs schedule))])
+    (hasheq 'id (spec-id s)
+            'ext (spec-extended? s)
+            'periodMs (spec-period-ms s)
+            'kind (format "~a" (spec-kind s))
+            'dlc (spec-dlc s)
+            'name (spec-name s))))
+
+;; ---- ring ---------------------------------------------------------------------
+
+(struct vbus (sema vec cap head count next-seq dropped started-at threads)
+  #:transparent
+  #:mutable)
+
+(define (make-vbus #:capacity [capacity 8192])
+  (vbus (make-semaphore 1) (make-vector capacity #f) capacity 0 0 1 0 0 '()))
+
+;; Seq of the oldest retained frame.
+(define (vbus-oldest-seq b)
+  (- (vbus-next-seq b) (vbus-count b)))
+
+;; Push one frame; returns its seq. When the ring is full the oldest
+;; retained frame is sacrificed and counted.
+(define (vbus-push! b id data #:extended? [extended? #f] #:ts [ts 0.0])
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (define seq (vbus-next-seq b))
+      (when (= (vbus-count b) (vbus-cap b))
+        (set-vbus-head! b (modulo (add1 (vbus-head b)) (vbus-cap b)))
+        (set-vbus-count! b (sub1 (vbus-count b)))
+        (set-vbus-dropped! b (add1 (vbus-dropped b))))
+      (define idx (modulo (+ (vbus-head b) (vbus-count b)) (vbus-cap b)))
+      (vector-set! (vbus-vec b) idx
+                   (frame seq id extended? (bytes-length data) data ts))
+      (set-vbus-count! b (add1 (vbus-count b)))
+      (set-vbus-next-seq! b (add1 seq))
+      seq)))
+
+;; Frames with seq > cursor, oldest first, at most limit. Returns
+;; (frames next-cursor skipped): skipped > 0 means the ring passed the
+;; client by (frames older than the oldest retained are gone; the client
+;; resumes from the oldest retained frame).
+(define (vbus-poll b cursor [limit 500])
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (define oldest (vbus-oldest-seq b))
+      (define next (vbus-next-seq b))
+      (cond
+        [(>= (add1 cursor) next) (values '() cursor 0)]
+        [else
+         (define start (max (add1 cursor) oldest))
+         (define skipped (max 0 (- start (add1 cursor))))
+         (define end (min next (+ start limit)))
+         (define frames
+           (for/list ([seq (in-range start end)])
+             (vector-ref (vbus-vec b)
+                         (modulo (+ (vbus-head b) (- seq oldest)) (vbus-cap b)))))
+         (values frames (sub1 end) skipped)]))))
+
+;; Reset the ring and the sequence (the UI resets its cursor with the
+;; trace/clear route in the same breath).
+(define (vbus-clear! b)
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (vector-fill! (vbus-vec b) #f)
+      (set-vbus-head! b 0)
+      (set-vbus-count! b 0)
+      (set-vbus-next-seq! b 1)
+      (set-vbus-dropped! b 0))))
+
+(define (vbus-stats b)
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (hasheq 'pushed (sub1 (vbus-next-seq b))
+              'dropped (vbus-dropped b)
+              'held (vbus-count b)
+              'capacity (vbus-cap b)
+              'oldestSeq (vbus-oldest-seq b)
+              'nextSeq (vbus-next-seq b)))))
+
+;; ---- wall-clock face ----------------------------------------------------------
+
+;; One thread per spec; the first tick lands one period after start.
+;; Restartable: vbus-start! stops any running generators first.
+(define (vbus-start! b schedule)
+  (vbus-stop! b)
+  (define started (current-inexact-milliseconds))
+  (call-with-semaphore (vbus-sema b)
+    (lambda () (set-vbus-started-at! b started)))
+  (define threads
+    (for/list ([s (in-list (schedule-specs schedule))])
+      (thread
+       (lambda ()
+         (let loop ([k 1])
+           (define due (+ started (* k (spec-period-ms s))))
+           (define now (current-inexact-milliseconds))
+           (when (< now due) (sleep (/ (- due now) 1000.0)))
+           (vbus-push! b (spec-id s) (spec-payload s k)
+                       #:extended? (spec-extended? s)
+                       #:ts (- (current-inexact-milliseconds) started))
+           (loop (add1 k)))))))
+  (call-with-semaphore (vbus-sema b)
+    (lambda () (set-vbus-threads! b threads)))
+  threads)
+
+(define (vbus-stop! b)
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (for ([t (in-list (vbus-threads b))]) (kill-thread t))
+      (set-vbus-threads! b '()))))
+
+(define (vbus-running? b)
+  (call-with-semaphore (vbus-sema b)
+    (lambda () (pair? (vbus-threads b)))))

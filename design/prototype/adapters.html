@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canal — Adapters</title>
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand">Canal</span>
+  <span class="tagline">agent-native, vendor-neutral ECU bus workbench — prototype</span>
+  <button class="quiet theme-toggle" id="themeToggle" aria-label="Switch theme" title="Switch theme">
+    <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+  </button>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <a href="index.html">Trace</a>
+    <a href="signals.html">Signals</a>
+    <a href="adapters.html" aria-current="page">Adapters</a>
+  </nav>
+
+  <main class="main">
+    <section class="panel" aria-label="Bus interfaces">
+      <div class="panel-head"><span>Bus interfaces</span></div>
+      <div class="panel-body" style="padding:0">
+
+        <div class="adapter-row">
+          <div class="meta">
+            <div class="name">Virtual bus</div>
+            <div class="desc">In-process, synthetic traffic; the no-hardware path every platform shares.</div>
+          </div>
+          <span class="state" id="virtualState">stopped</span>
+          <button class="primary" id="virtualConnect">Connect</button>
+          <button id="virtualStop" disabled>Stop</button>
+        </div>
+
+        <div class="adapter-row">
+          <div class="meta">
+            <div class="name">SocketCAN</div>
+            <div class="desc">Linux native — canx interfaces, vcan for CI. Wires to the engine in the implementation slice.</div>
+          </div>
+          <span class="state prototype">prototype</span>
+          <button disabled>Connect</button>
+        </div>
+
+        <div class="adapter-row">
+          <div class="meta">
+            <div class="name">Vendor USB (PCAN · Kvaser)</div>
+            <div class="desc">macOS / Windows via vendor libraries through C bindings. Support rows appear only after hardware-in-loop measurement.</div>
+          </div>
+          <span class="state prototype">planned</span>
+          <button disabled>Connect</button>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Loaded database">
+      <div class="panel-head"><span>Database</span></div>
+      <div class="panel-body">
+        <div class="detail-grid">
+          <div class="kv"><div class="k">File</div><div class="v">demo.dbc</div></div>
+          <div class="kv"><div class="k">Messages</div><div class="v">3</div></div>
+          <div class="kv"><div class="k">Signals</div><div class="v">7</div></div>
+          <div class="kv"><div class="k">Cycle times</div><div class="v">3</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer class="status" id="statusLine">
+  Prototype: the virtual row is wired to local state only; real lifecycle
+  follows api/bus/connect over the engine.
+</footer>
+
+<script>
+'use strict';
+
+(function () {
+  var root = document.documentElement;
+  var stored = null;
+  try { stored = localStorage.getItem('canal-prototype-theme'); } catch (e) {}
+  if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
+  var moon = document.getElementById('iconMoon');
+  var sun = document.getElementById('iconSun');
+  function sync() {
+    var dark = root.getAttribute('data-theme') !== 'light';
+    moon.style.display = dark ? '' : 'none';
+    sun.style.display = dark ? 'none' : '';
+  }
+  sync();
+  document.getElementById('themeToggle').addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('canal-prototype-theme', next); } catch (e) {}
+    sync();
+  });
+})();
+
+// Virtual row: local prototype state; production binds this button to
+// api/bus/connect and the trace view to api/trace/poll.
+var state = document.getElementById('virtualState');
+var status = document.getElementById('statusLine');
+
+document.getElementById('virtualConnect').addEventListener('click', function () {
+  state.textContent = 'running';
+  state.className = 'state connected';
+  document.getElementById('virtualConnect').disabled = true;
+  document.getElementById('virtualStop').disabled = false;
+  status.textContent = 'Virtual bus running (prototype state).';
+});
+
+document.getElementById('virtualStop').addEventListener('click', function () {
+  state.textContent = 'stopped';
+  state.className = 'state';
+  document.getElementById('virtualConnect').disabled = false;
+  document.getElementById('virtualStop').disabled = true;
+  status.textContent = 'Virtual bus stopped.';
+});
+</script>
+</body>
+</html>

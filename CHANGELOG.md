@@ -11,6 +11,57 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **Workbench trace view (production UI over the engine)**: `public/`
+  carries the real shell — connect/stop/pause/clear, DBC open and sample,
+  single-frame decode against the loaded database, and the measured
+  rendering pipeline (cursor poll → latest-wins backlog ring → budgeted
+  commit tick → fixed 500-row pool; overflow counted on both sides of
+  the wire, never silent). Bilingual surfaces through the i18n routes;
+  token copy from the design baseline is CI-enforced verbatim. The
+  bootstrap query `?connect=1` drives the first-run task without a human
+  click (family product-acceptance contract).
+- **Native-UI acceptance gate (`verify.rkt`)**: opens the real system
+  WebView, performs the first-run task through the bootstrap query,
+  asserts from inside the engine that the page drove the session, waits
+  for steady state and captures the window with engine stats printed.
+  The burst leg reruns with `CANAL_BOOT_DBC=examples/stress.dbc`
+  (40 messages × 5 ms ≈ 8 000 msg/s). Results recorded in
+  `design/DESIGN.md`: demo leg full fidelity (35 msg/s, commit 28/s real
+  cadence); burst leg renders at the poll ceiling (5 120/s) with
+  engine-side overflow counted (skipped 7 336, dropped 36 248). The
+  acceptance run caught two real bugs the unit suite could not: a
+  symbol-as-jsexpr-value in `schedule-describe` (route tests never cross
+  the bridge encoding) and commit-budget trimming that ate half of every
+  512-frame poll burst — both fixed with regression anchors.
+- **First-verification pre-measurement (browser harness)**: producer/
+  commit split holds the full 20 000 msg/s producer rate (the inline
+  version stalled at ~998/s); fixed row pool stays at 500 rows; direct
+  DOM-commit benchmark 20.9 µs/row layout-inclusive (~48 k rows/s
+  ceiling). Host finding: the in-app browser clamps all JS timers to
+  ~0.5–1 Hz regardless of visibility, so cadence is measurable only in
+  the app's own WebView (where it measured 28 commit ticks/s).
+
+- **P1 observe seed (engine)**: the virtual bus — a bounded latest-wins
+  frame ring with observable overflow, cursor-based polling and a
+  deterministic tick face (`schedule-events`, the pure-function contract
+  behind the live wall-clock generator threads). The DBC view loads
+  databases through the family `dbc` package (pinned commit), reads
+  `GenMsgCycleTime` into the live schedule and decodes frames (short
+  payloads zero-padded; unknown ids answer `known: false`, never an
+  error). Typed routes: bus interfaces/connect/stop, trace poll/clear,
+  DBC open/state/load-sample, single-frame decode; errors carry stable
+  keys with the raw cause in collapsible `detail`. Synthetic demo
+  database in `examples/demo.dbc`. 124 tests green (ring semantics,
+  determinism, decode anchors, route contracts, update trust chain);
+  the tests caught two real bugs before they could ship (an eq-hash
+  with cons keys — every lookup would have missed — and an i18n accessor
+  shadowed by a route local).
+- **Headless CLI (agent face seed)**: `racket app/cli.rkt dump
+  [--dbc <path>] [--duration-ms <ms>] [--limit <n>]` — runs the tick
+  face over the loaded database's cycle times and prints deterministic
+  JSON (`canal.dump/1`); exit codes 0/2/3 never lie; byte-identical
+  output pinned across process boundaries, including the overflow
+  counter and decoded names/signals.
 - Project skeleton and initiation decision record (`docs/PRODUCT.md`):
   positioning, family boundaries, declared platforms, tech line
   (Racket engine + C adapter bindings + Glaze desktop), phased roadmap

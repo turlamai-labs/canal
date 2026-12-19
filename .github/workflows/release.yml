@@ -81,6 +81,10 @@ jobs:
       - name: Install crypto
         run: raco pkg install --auto --no-docs --skip-installed crypto
 
+      # the packaged engine decodes against the dbc package (same pin as CI)
+      - name: Install dbc
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+
       # The installer toolchains glaze degrades across: dpkg-deb is stock
       # on ubuntu runners, rpmbuild comes from apt, appimagetool ships as
       # an AppImage (run with APPIMAGE_EXTRACT_AND_RUN=1 — no FUSE on CI),
@@ -230,6 +234,10 @@ jobs:
       - name: Install crypto
         run: raco pkg install --auto --no-docs --skip-installed crypto
 
+      # the packaged engine decodes against the dbc package (same pin as CI)
+      - name: Install dbc
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+
       - name: App icon (icns from icon-512.png)
         run: |
           ICONSET=dist/icon.iconset
@@ -331,6 +339,10 @@ jobs:
       # FFI bundled with the Racket distribution)
       - name: Install crypto
         run: raco pkg install --auto --no-docs --skip-installed crypto
+
+      # the packaged engine decodes against the dbc package (same pin as CI)
+      - name: Install dbc
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
       # WiX pinned to v5.0.2 like the taskly/termpilot/bitsmith release
       # pipelines: v7 gates builds behind the OSMF EULA acceptance

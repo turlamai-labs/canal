@@ -1,0 +1,34 @@
+VERSION "Canal synthetic demo"
+
+NS_ :
+    NS_DESC_
+    CM_
+    BA_DEF_
+    BA_
+    VAL_
+
+BS_:
+
+BU_: DemoNode
+
+BO_ 100 EngineState: 8 DemoNode
+ SG_ EngineSpeed : 0|16@1+ (0.25,0) [0|10000] "rpm"  DemoNode
+ SG_ CoolantTempC : 16|8@1+ (1,-40) [-40|215] "degC"  DemoNode
+ SG_ IgnitionOn : 31|1@1+ (1,0) [0|1] ""  DemoNode
+
+BO_ 202 VehicleSpeed: 8 DemoNode
+ SG_ SpeedKph : 0|16@1+ (0.01,0) [0|300] "kph"  DemoNode
+ SG_ OdometerKm : 16|24@1+ (0.1,0) [0|9999999] "km"  DemoNode
+
+BO_ 513 DoorStatus: 8 DemoNode
+ SG_ DriverDoorOpen : 0|1@1+ (1,0) [0|1] ""  DemoNode
+ SG_ LocksEngaged : 1|1@1+ (1,0) [0|1] ""  DemoNode
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 10000;
+BA_DEF_DEF_ "GenMsgCycleTime" 100;
+
+BA_ "GenMsgCycleTime" BO_ 100 100;
+BA_ "GenMsgCycleTime" BO_ 202 50;
+BA_ "GenMsgCycleTime" BO_ 513 200;
+
+VAL_ 100 IgnitionOn 0 "off" 1 "on" ;
