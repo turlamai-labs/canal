@@ -32,6 +32,7 @@ function t(key) {
 // ---- state ---------------------------------------------------------------
 var running = false;
 var viewPaused = false;
+var recording = false;
 var cursor = 0;
 var backlog = [];          // pending frames for the renderer
 var trimmed = 0;           // view-side sampling loss (the engine ring is truth)
@@ -228,6 +229,7 @@ function setControls() {
   // Clear makes sense while running or when the trace holds something.
   $('clearBtn').disabled = !running && cursor === 0;
   $('pauseBtn').textContent = viewPaused ? t('btn-resume') : t('btn-pause');
+  $('recordBtn').textContent = recording ? t('btn-stop-record') : t('btn-record');
 }
 
 function stopTimers() {
@@ -254,25 +256,69 @@ function resetMetrics() {
   commitTicks = 0;
 }
 
+// Adopt a fresh running session (connect or replay): the engine cleared
+// the ring, the client cursor restarts with it, and the schedule carries
+// the id→name map. Either face ends an active recorder first — the
+// response says whether that happened.
+function adoptRunning(resp, phrase) {
+  running = true;
+  viewPaused = false;
+  if (resp.recordingStopped) recording = false;
+  cursor = 0;
+  idNames = {};
+  resetMetrics();
+  wipePool();
+  (resp.schedule || []).forEach(function (s) {
+    idNames[s.id + '|' + (s.ext ? 1 : 0)] = s.name;
+  });
+  setControls();
+  setStatus(phrase);
+  startPolling();
+  startCommit();
+}
+
 $('connectBtn').addEventListener('click', function () {
   glaze.api.busConnect({ lang: lang })
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
-      // Fresh session: the engine cleared the ring, so the client cursor
-      // restarts with it; the schedule carries the id→name map.
-      running = true;
-      viewPaused = false;
-      cursor = 0;
-      idNames = {};
-      resetMetrics();
-      wipePool();
-      resp.schedule.forEach(function (s) {
-        idNames[s.id + '|' + (s.ext ? 1 : 0)] = s.name;
-      });
+      adoptRunning(resp, resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('replayBtn').addEventListener('click', function () {
+  glaze.api.replayStart({ path: '', lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      if (resp.cancelled) return;
+      adoptRunning(resp, resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+// Record: the engine-side cursor consumer writes the log; the dialog
+// (or an agent's explicit path) picks where. The footer lands at stop.
+$('recordBtn').addEventListener('click', function () {
+  if (recording) {
+    glaze.api.logRecordStop({ lang: lang })
+      .then(function (resp) {
+        recording = false;
+        setControls();
+        if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+        // Nothing was active: an honest no-op, no phrase to show.
+        if (!resp.recording) return;
+        setStatus(resp.phrase);
+      })
+      .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+    return;
+  }
+  glaze.api.logRecordStart({ path: '', lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      if (resp.cancelled) return;
+      recording = true;
       setControls();
       setStatus(resp.phrase);
-      startPolling();
-      startCommit();
     })
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
@@ -313,6 +359,9 @@ $('clearBtn').addEventListener('click', function () {
   glaze.api.traceClear({ lang: lang })
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      // A cleared ring restarts the sequence; the engine ends the
+      // recorder with the old one.
+      if (resp.recordingStopped) recording = false;
       cursor = 0;
       resetMetrics();
       wipePool();
@@ -399,7 +448,8 @@ Promise.all([
   glaze.api.i18nStrings({ lang: lang }),
   glaze.api.appMeta({ lang: lang }),
   glaze.api.dbcState({ lang: lang }),
-  glaze.api.busInterfaces({ lang: lang })
+  glaze.api.busInterfaces({ lang: lang }),
+  glaze.api.logState({ lang: lang })
 ]).then(function (results) {
   S = results[0] || {};
   $('brand').textContent = t('app-name');
@@ -408,6 +458,8 @@ Promise.all([
   $('stopBtn').textContent = t('btn-stop');
   $('pauseBtn').textContent = t('btn-pause');
   $('clearBtn').textContent = t('btn-clear');
+  $('recordBtn').textContent = t('btn-record');
+  $('replayBtn').textContent = t('btn-replay');
   $('sampleBtn').textContent = t('btn-load-sample');
   $('openBtn').textContent = t('btn-open-dbc');
   $('navTrace').textContent = t('nav-trace');
@@ -423,6 +475,10 @@ Promise.all([
   document.title = t('app-name');
   applyDbc(results[2]);
   var interfaces = results[3];
+  // A recorder left running (e.g. the window reopened) is honest state —
+  // adopt it so the button and the status agree with the engine.
+  var logState = results[4];
+  if (logState && logState.recording) recording = true;
   if (interfaces && interfaces.ok && interfaces.interfaces.length
       && interfaces.interfaces[0].connected) {
     setStatus(t('phrase-connected'));

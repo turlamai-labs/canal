@@ -39,6 +39,7 @@
          vbus-stats
          vbus-oldest-seq
          vbus-start!
+         vbus-play-start!
          vbus-stop!
          vbus-running?)
 
@@ -195,6 +196,32 @@
                        #:extended? (spec-extended? s)
                        #:ts (- (current-inexact-milliseconds) started))
            (loop (add1 k)))))))
+  (call-with-semaphore (vbus-sema b)
+    (lambda () (set-vbus-threads! b threads)))
+  threads)
+
+;; Replay wall face: one thread walking a recorded frame sequence,
+;; sleeping to each frame's recorded ts (re-based to the first frame, so
+;; a log plays back from its first frame with its original inter-frame
+;; timing). The recorded ts rides through unchanged. Same lifecycle as
+;; the generators: restartable, and vbus-stop! reaps the thread.
+(define (vbus-play-start! b frames)
+  (vbus-stop! b)
+  (define threads
+    (if (null? frames)
+        '()
+        (let ([base (frame-ts (first frames))])
+          (list
+           (thread
+            (lambda ()
+              (define started (current-inexact-milliseconds))
+              (for ([f (in-list frames)])
+                (define due (+ started (- (frame-ts f) base)))
+                (define now (current-inexact-milliseconds))
+                (when (< now due) (sleep (/ (- due now) 1000.0)))
+                (vbus-push! b (frame-id f) (frame-data f)
+                            #:extended? (frame-extended? f)
+                            #:ts (frame-ts f)))))))))
   (call-with-semaphore (vbus-sema b)
     (lambda () (set-vbus-threads! b threads)))
   threads)

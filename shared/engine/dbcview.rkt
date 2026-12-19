@@ -16,6 +16,7 @@
          load-dbc-bytes
          session-summary
          session-decode
+         session-encode
          session-cycle-times
          dbc-schedule)
 
@@ -106,3 +107,16 @@
      (hasheq 'message (message-name m)
              'dlc dlc
              'signals (message-decode m payload #:decode-choices? #t))]))
+
+;; Encode a signal-value map (symbol -> real) into a DLC-sized payload —
+;; the other half of the DBC full chain. Unknown ids answer #f (never an
+;; error, same as decode); a signal name the message does not carry, or
+;; an inactive multiplexed signal, raises exn:fail from the family codec
+;; and the caller maps it to a stable key. Signals absent from the map
+;; stay at zero bits (the codec's documented behavior).
+(define (session-encode session id extended? values)
+  (define m (hash-ref (dbc-session-by-id session) (cons id extended?) #f))
+  (and m
+       (hasheq 'message (message-name m)
+               'dlc (message-dlc m)
+               'data (message-encode m values))))

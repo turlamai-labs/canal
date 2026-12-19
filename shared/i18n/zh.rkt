@@ -21,8 +21,14 @@
    'note-unknown-id "当前加载数据库里没有这个 id 的报文。"
    'filter-dbc "DBC 数据库"
    'dialog-open-dbc "打开 DBC 数据库"
+   'dialog-save-log "保存总线日志"
+   'dialog-open-log "打开总线日志"
+   'filter-log "Canal 总线日志"
    'note-sampling "环形缓冲已跑过客户端；跳过的帧已计数，视图保持在最新帧。"
    'status-idle "空闲。连接以启动虚拟总线。"
+   'phrase-record-started "正在把总线流量记录到 ~a。"
+   'phrase-record-stopped "记录已停止：~a 帧、~a 个断点标记、跳过 ~a 帧。"
+   'phrase-replay-started "回放日志：~a 帧。"
 
    ;; ---- 工作台控件 ----
    'btn-connect "连接"
@@ -51,4 +57,6 @@
    'err-dbc-parse "这个文件不是可读的 DBC 数据库。"
    'err-bad-hex "数据必须是整字节的十六进制（例如 01 A5 7C）。"
    'err-no-dialog "文件对话框需要桌面应用；在终端里请使用 CLI。"
-   'err-unexpected "引擎内部发生错误。"))
+   'err-unexpected "引擎内部发生错误。"
+   'err-log-parse "这个文件不是可读的 canal.log/1 日志。"
+   'err-encode "编码失败：请检查信号名与取值。"))

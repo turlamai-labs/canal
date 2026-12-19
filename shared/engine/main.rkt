@@ -28,6 +28,7 @@
          "bus.rkt"
          "dbcview.rkt"
          "frame.rkt"
+         "log.rkt"
          "updater.rkt")
 
 (provide api
@@ -124,6 +125,52 @@
       (set-box! state-box next)
       next)))
 
+;; ---- recorder --------------------------------------------------------------
+;; Recording is a cursor-consumer over the same ring the trace polls —
+;; the ring stays the single source of truth. If it outruns the recorder,
+;; the gap lands in the log as a counted marker (never silent). One drain
+;; thread owns the writer; stopping sets a flag and waits, so the footer
+;; (the format's integrity claim) is always written. A log left behind by
+;; a crash has no footer and the reader refuses it — honest truncation.
+
+(struct recorder (path writer [thread #:mutable] stop? [cursor #:mutable] result)
+  #:transparent)
+
+(define recorder-box (box #f))
+(define recorder-lock (make-semaphore 1))
+
+(define (recorder-drain! bus rec)
+  (dynamic-wind
+    void
+    (lambda ()
+      (let loop ()
+        (unless (unbox (recorder-stop? rec))
+          (define writer (recorder-writer rec))
+          (define-values (frames next skipped)
+            (vbus-poll bus (recorder-cursor rec) 4096))
+          (when (positive? skipped) (log-write-gap! writer skipped))
+          (for ([f (in-list frames)]) (log-write-frame! writer f))
+          (set-recorder-cursor! rec next)
+          (sleep 0.10)
+          (loop))))
+    (lambda ()
+      (set-box! (recorder-result rec)
+                (close-log-writer! (recorder-writer rec))))))
+
+;; Stop the active recorder, if any; returns its final stats or #f.
+;; Callers that reset the bus sequence (connect, clear, replay) must run
+;; this first — a cursor past a reset sequence would record nothing.
+(define (stop-recorder-if-active!)
+  (call-with-semaphore recorder-lock
+    (lambda ()
+      (define rec (unbox recorder-box))
+      (and rec
+           (begin
+             (set-box! (recorder-stop? rec) #t)
+             (thread-wait (recorder-thread rec))
+             (set-box! recorder-box #f)
+             (unbox (recorder-result rec)))))))
+
 ;; ---- schedule ----------------------------------------------------------------
 
 ;; The live schedule: DBC cycle times when the database declares them,
@@ -189,12 +236,16 @@
        (define sched (session-schedule sess))
        (define bus (session-bus sess))
        ;; Fresh session semantics: the ring (and its sequence) resets so
-       ;; the trace starts from the connection, not before it.
+       ;; the trace starts from the connection, not before it. The
+       ;; recorder must end first — its cursor belongs to the old
+       ;; sequence (the response says whether that happened).
+       (define rec-stats (stop-recorder-if-active!))
        (vbus-clear! bus)
        (vbus-start! bus sched)
        (hasheq 'ok #t
                'running #t
                'cleared #t
+               'recording-stopped (and rec-stats #t)
                'schedule (schedule-describe sched)
                'phrase (s l 'phrase-connected)
                'stats (vbus-stats bus))))]
@@ -235,8 +286,13 @@
    (guard (norm-lang lang)
      (lambda ()
        (define l (norm-lang lang))
+       ;; A cleared ring restarts the sequence; the recorder ends with
+       ;; the old one (the response says whether that happened).
+       (define rec-stats (stop-recorder-if-active!))
        (vbus-clear! (session-bus (current)))
-       (hasheq 'ok #t 'phrase (s l 'phrase-cleared))))]
+       (hasheq 'ok #t
+               'recording-stopped (and rec-stats #t)
+               'phrase (s l 'phrase-cleared))))]
 
   ;; ---- dbc ------------------------------------------------------------
 
@@ -308,10 +364,160 @@
                    'id id 'ext extended?
                    'note (s l 'note-unknown-id)))))]
 
+  ;; ---- record ---------------------------------------------------------
+
+  ;; Start recording the bus to a log. An empty `path` opens the desktop
+  ;; save dialog; an explicit path is the agent/CLI face (no dialog).
+  ;; Recording is restartable and starts from NOW: the cursor joins the
+  ;; bus at its current sequence, so the log holds only future frames.
+  [(POST "api/log/record-start" #:returns GValue)
+   (log-record-start [path GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (stop-recorder-if-active!)
+       (define dest
+         (if (positive? (string-length path))
+             path
+             (begin
+               (unless (dialog-supported?) (raise-canal-error 'err-no-dialog))
+               (save-file-dialog #:title (s l 'dialog-save-log)
+                                 #:default-name "canal.log"
+                                 #:filters (list (list (s l 'filter-log) "*.log"))))))
+       (cond
+         [(not dest) (hasheq 'ok #t 'cancelled #t)]
+         [else
+          (define sess (current))
+          (define bus (session-bus sess))
+          (define db (session-dbc sess))
+          (define writer
+            (open-log-writer (string->path dest)
+                              #:dbc-name (and db (dbc-session-name db))))
+          ;; Join the bus at its current sequence: record the future.
+          (define cursor (sub1 (hash-ref (vbus-stats bus) 'nextSeq)))
+          (define rec (recorder (string->path dest) writer #f (box #f) cursor (box #f)))
+          (define thd (thread (lambda () (recorder-drain! bus rec))))
+          (set-recorder-thread! rec thd)
+          (set-box! recorder-box rec)
+          (hasheq 'ok #t
+                  'cancelled #f
+                  'path dest
+                  'phrase (format (s l 'phrase-record-started) dest))]
+          )))]
+
+  ;; Stop recording; the footer (integrity claim) is written before this
+  ;; returns, so the log is complete-or-loud exactly at this moment.
+  [(POST "api/log/record-stop" #:returns GValue)
+   (log-record-stop [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define stats (stop-recorder-if-active!))
+       (cond
+         [(not stats) (hasheq 'ok #t 'recording #f)]
+         [else
+          (hasheq 'ok #t
+                  'recording #t
+                  'path (hash-ref stats 'path)
+                  'frames (hash-ref stats 'frames)
+                  'gaps (hash-ref stats 'gaps)
+                  'skipped (hash-ref stats 'skipped)
+                  'phrase (format (s l 'phrase-record-stopped)
+                                  (hash-ref stats 'frames)
+                                  (hash-ref stats 'gaps)
+                                  (hash-ref stats 'skipped)))]
+          )))]
+
+  [(POST "api/log/state" #:returns GValue)
+   (log-state [lang GString "en"])
+   (define rec (unbox recorder-box))
+   (if rec
+       (hasheq 'recording #t
+               'path (path->string (recorder-path rec))
+               'stats (log-writer-stats (recorder-writer rec)))
+       (hasheq 'recording #f))]
+
+
+  ;; ---- replay ---------------------------------------------------------
+
+  ;; ---- replay ---------------------------------------------------------
+
+  ;; Replay a log into the live bus: same ring, same cursor face, the
+  ;; recorded inter-frame timing preserved (re-based to the first frame).
+  ;; An empty `path` opens the desktop file dialog; an explicit path is
+  ;; the agent/CLI face. Fresh-session semantics like connect: the ring
+  ;; clears, the recorder ends first, and the response carries the load.
+  [(POST "api/replay/start" #:returns GValue)
+   (replay-start [path GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define rec-stats (stop-recorder-if-active!))
+       (define src
+         (if (positive? (string-length path))
+             path
+             (begin
+               (unless (dialog-supported?) (raise-canal-error 'err-no-dialog))
+               (pick-file #:title (s l 'dialog-open-log)
+                          #:filters (list (list (s l 'filter-log) "*.log"))))))
+       (cond
+         [(not src) (hasheq 'ok #t 'cancelled #t)]
+         [else
+          (define-values (meta frames)
+            (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-log-parse #:detail (exn-message e)))])
+              (read-log (string->path src))))
+          (define bus (session-bus (current)))
+          (vbus-clear! bus)
+          (vbus-play-start! bus frames)
+          (hasheq 'ok #t
+                  'cancelled #f
+                  'recording-stopped (and rec-stats #t)
+                  ;; The session schedule (dbc names) so the trace view can
+                  ;; label replayed ids like live frames.
+                  'schedule (schedule-describe (session-schedule (current)))
+                  'frames (hash-ref meta 'frames)
+                  'gaps (hash-ref meta 'gaps)
+                  'skipped (hash-ref meta 'skipped)
+                  'dbc (hash-ref meta 'dbc)
+                  'running (vbus-running? bus)
+                  'phrase (format (s l 'phrase-replay-started)
+                                  (hash-ref meta 'frames)))]
+          )))]
+
+  ;; ---- encode --------------------------------------------------------
+
+  ;; The other half of the DBC full chain: a signal-value map becomes a
+  ;; DLC-sized payload. Unknown ids answer known #f (same as decode);
+  ;; signal names the message does not carry surface as a stable error
+  ;; key with the codec's message as detail. Values are raw (VAL_ choice
+  ;; reverse-lookup lands with the P2 stimulus work).
+  [(POST "api/trace/encode" #:returns GValue)
+   (trace-encode [id GInt64] [ext GInt64 0] [signals GValue] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define extended? (> ext 0))
+       (define db (session-dbc (current)))
+       (define result
+         (and db
+              (with-handlers ([exn:fail?
+                               (lambda (e) (raise-canal-error 'err-encode #:detail (exn-message e)))])
+                (session-encode db id extended? signals))))
+       (if result
+           (hasheq 'ok #t 'known #t
+                   'id id 'ext extended?
+                   'message (symbol->string (hash-ref result 'message))
+                   'dlc (hash-ref result 'dlc)
+                   'data (bytes->hex (hash-ref result 'data)))
+           (hasheq 'ok #t 'known #f
+                   'id id 'ext extended?
+                   'note (s l 'note-unknown-id)))))]
+
   )
 
 (module+ test
-    (require rackunit)
+    (require rackunit
+             racket/file)
     ;; Health, meta and the string-table contract, no display needed.
     (check-equal? (hash-ref (health) 'ok) #t)
     (check-equal? (hash-ref (health) 'version) app-version)
@@ -371,6 +577,76 @@
         (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-dbc-parse #:detail (exn-message e)))])
           (load-dbc-text "bad" "THIS IS NOT A DBC")))))
     (check-equal? (hash-ref bad-parse 'error-key) 'err-dbc-parse)
+
+    ;; ---- record -> replay roundtrip through the routes -----------------
+    ;; Record with an explicit path (the agent face — no dialog), stop,
+    ;; then replay the same log back into the live bus.
+    (define log-dir (make-temporary-file "canal-log-~a" 'directory))
+    (define log-path (build-path log-dir "test.log"))
+    (check-true (hash-ref (bus-connect "en") 'ok))
+    (sleep 0.25)
+    (define rec-start (log-record-start (path->string log-path) "en"))
+    (check-true (hash-ref rec-start 'ok))
+    (check-false (hash-ref rec-start 'cancelled))
+    (check-true (hash-ref (log-state "en") 'recording))
+    (sleep 0.30)
+    (define rec-stop (log-record-stop "en"))
+    (check-true (hash-ref rec-stop 'recording))
+    (check-true (positive? (hash-ref rec-stop 'frames)))
+    (check-equal? (hash-ref rec-stop 'gaps) 0)
+    (check-false (hash-ref (log-state "en") 'recording))
+    ;; The log reads back with matching integrity numbers.
+    (define-values (log-meta log-frames) (read-log log-path))
+    (check-equal? (hash-ref log-meta 'frames) (hash-ref rec-stop 'frames))
+    (check-true (pair? log-frames))
+    ;; Replay it: fresh ring, the recorded frames come back through the
+    ;; same poll face with their original ids and timeline.
+    (define rep (replay-start (path->string log-path) "en"))
+    (check-true (hash-ref rep 'ok))
+    (check-equal? (hash-ref rep 'frames) (hash-ref rec-stop 'frames))
+    (sleep 0.10)
+    (define replay-poll (trace-poll 0 500 "en"))
+    (check-true (pair? (hash-ref replay-poll 'frames)))
+    (for ([f (in-list (hash-ref replay-poll 'frames))])
+      (check-true (if (member (hash-ref f 'id) '(100 202 513)) #t #f)))
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    ;; A recording running across a replay ends first (sequence reset).
+    (check-true (hash-ref (bus-connect "en") 'ok))
+    (check-true (hash-ref (log-record-start (path->string log-path) "en") 'ok))
+    (define rep2 (replay-start (path->string log-path) "en"))
+    (check-true (hash-ref rep2 'recording-stopped))
+    (check-false (hash-ref (log-state "en") 'recording))
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    ;; A broken log surfaces the stable error key, raw cause in detail.
+    (define bad-log-path (build-path log-dir "bad.log"))
+    (call-with-output-file bad-log-path #:exists 'truncate
+      (lambda (p) (display "THIS IS NOT A LOG\n" p)))
+    (check-equal? (hash-ref (replay-start (path->string bad-log-path) "en")
+                            'error-key)
+                  'err-log-parse)
+    ;; log/record-stop with nothing active is an honest no-op.
+    (check-false (hash-ref (log-record-stop "en") 'recording))
+
+    ;; ---- encode: the other half of the DBC full chain ------------------
+    ;; EngineSpeed 1250.0 -> raw 5000 (0x1388 LE) in bytes 0-1; IgnitionOn
+    ;; 1 -> bit 31 = byte 3 bit 7. Decode of the encoded payload returns
+    ;; the values (IgnitionOn through its VAL_ choice).
+    (define enc (trace-encode 100 0 (hasheq 'EngineSpeed 1250.0 'IgnitionOn 1) "en"))
+    (check-true (hash-ref enc 'known))
+    (check-equal? (hash-ref enc 'message) "EngineState")
+    (check-equal? (hash-ref enc 'dlc) 8)
+    (check-equal? (hash-ref enc 'data) "8813008000000000")
+    (define enc-decoded (trace-decode 100 0 (hash-ref enc 'data) "en"))
+    (define enc-signals (hash-ref enc-decoded 'signals))
+    (check-equal? (hash-ref enc-signals 'EngineSpeed) 1250.0)
+    (check-equal? (hash-ref enc-signals 'IgnitionOn) "on")
+    ;; A signal the message does not carry: stable error key, codec's
+    ;; message as detail. Unknown id: known #f with a note.
+    (check-equal? (hash-ref (trace-encode 100 0 (hasheq 'Nope 1) "en") 'error-key)
+                  'err-encode)
+    (check-false (hash-ref (trace-encode 999 0 (hasheq 'EngineSpeed 1) "en") 'known))
+
+    (delete-directory/files log-dir)
     ;; Reset for other tests.
     (vbus-stop! (session-bus (current)))
     (vbus-clear! (session-bus (current))))

@@ -11,6 +11,29 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **Log & replay (`canal.log/1`)**: the record/replay persistence face.
+  One JSON object per line (header / frame / gap / footer); the footer is
+  an integrity claim the reader cross-checks — a log that lies (or was
+  truncated by a crash) fails loudly, never silently. Recording is an
+  engine-side cursor consumer over the same ring the trace polls: if the
+  ring outruns the recorder the gap lands in the log as a counted marker.
+  Replay re-bases to the first recorded frame with the original
+  inter-frame timing (wall face) and is a pure function over the log
+  (tick face, what the CLI and tests pin). Routes: `log/record-start`
+  (explicit path = agent face, empty = desktop save dialog),
+  `log/record-stop`, `log/state`, `replay/start`; connect/clear/replay
+  end an active recorder first and say so in the response. CLI:
+  `canal record --out <path>` and `canal replay --log <path>`, both
+  byte-deterministic (tick face), roundtrip pinned — replay emits
+  exactly the frames a direct dump of the same schedule reports.
+- **DBC encode — the other half of the full chain**: `session-encode`
+  (signal-value map → DLC-sized payload) through the family codec, with
+  `api/trace/encode` mirroring decode's shape (unknown ids answer
+  `known: false`; a signal name the message does not carry surfaces as
+  the stable `err-encode` key with the codec's message as detail).
+  Values are raw — VAL_ choice reverse-lookup lands with the P2
+  stimulus work.
+
 - **Workbench trace view (production UI over the engine)**: `public/`
   carries the real shell — connect/stop/pause/clear, DBC open and sample,
   single-frame decode against the loaded database, and the measured

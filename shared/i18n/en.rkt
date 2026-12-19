@@ -21,8 +21,14 @@
    'note-unknown-id "No message with this id in the loaded database."
    'filter-dbc "DBC database"
    'dialog-open-dbc "Open a DBC database"
+   'dialog-save-log "Save bus log"
+   'dialog-open-log "Open a bus log"
+   'filter-log "Canal bus log"
    'note-sampling "The ring outran the client; skipped frames are counted and the view stays on the newest."
    'status-idle "Idle. Connect to start the virtual bus."
+   'phrase-record-started "Recording bus traffic to ~a."
+   'phrase-record-stopped "Recording stopped: ~a frames, ~a gap markers, ~a frames skipped."
+   'phrase-replay-started "Replaying log: ~a frames."
 
    ;; ---- workbench controls ----
    'btn-connect "Connect"
@@ -51,4 +57,6 @@
    'err-dbc-parse "This file is not a readable DBC database."
    'err-bad-hex "Data must be whole bytes in hex (for example 01 A5 7C)."
    'err-no-dialog "File dialogs need the desktop app; use the CLI in a terminal."
-   'err-unexpected "Something failed inside the engine."))
+   'err-unexpected "Something failed inside the engine."
+   'err-log-parse "This file is not a readable canal.log/1 log."
+   'err-encode "Encoding failed: check the signal names and values."))

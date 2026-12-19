@@ -54,6 +54,26 @@
     {
       "method": "POST",
       "path": "/api/trace/decode"
+    },
+    {
+      "method": "POST",
+      "path": "/api/log/record-start"
+    },
+    {
+      "method": "POST",
+      "path": "/api/log/record-stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/log/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/replay/start"
+    },
+    {
+      "method": "POST",
+      "path": "/api/trace/encode"
     }
   ],
   "schema": {
@@ -222,6 +242,88 @@
       },
       {
         "errors": [],
+        "name": "logRecordStart",
+        "parameters": [
+          {
+            "name": "path",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "logRecordStop",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "logState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "replayStart",
+        "parameters": [
+          {
+            "name": "path",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
         "name": "traceClear",
         "parameters": [
           {
@@ -260,6 +362,44 @@
             "type": {
               "kind": "scalar",
               "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "traceEncode",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "signals",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
             }
           },
           {
