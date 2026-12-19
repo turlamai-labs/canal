@@ -1,0 +1,131 @@
+/* ============================================================
+   Canal site.css — per-site sections only.
+   Shared frame (nav, hero, cards, footer, tokens) lives in
+   family.css from site-kit; do not duplicate it here.
+   ============================================================ */
+
+/* ---------- Status pill (hero) ---------- */
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    margin: 0 0 18px;
+    border-radius: 999px;
+    border: 1px solid var(--kit-border-strong);
+    font-family: var(--kit-font-mono);
+    font-size: 12px;
+    color: var(--kit-text-2);
+}
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    flex: none;
+}
+
+/* ---------- Terminal window (real commands and output) ---------- */
+.hero-visual {
+    margin-top: 64px;
+    display: flex;
+    justify-content: center;
+}
+.code-window {
+    width: min(760px, 100%);
+    background: #1E1A16;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--kit-radius-l);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
+    text-align: left;
+    overflow: hidden;
+}
+.window-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.window-controls { display: inline-flex; gap: 7px; }
+.traffic-light { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.traffic-light.close { background: #FF5F57; }
+.traffic-light.minimize { background: #FEBC2E; }
+.traffic-light.maximize { background: #28C840; }
+.window-title {
+    font-family: var(--kit-font-mono);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+}
+.code-body {
+    padding: 22px 24px;
+    white-space: pre-wrap;
+    font-family: var(--kit-font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    color: #D8D2C8;
+    overflow-x: auto;
+}
+.code-body .prompt { color: var(--kit-accent); font-weight: 700; }
+.code-body .cmd { color: #FFFFFF; font-weight: 600; }
+.code-body .flag { color: #F5A97F; }
+.code-body .str { color: #A6D189; }
+.code-body .dim { color: rgba(255, 255, 255, 0.45); }
+
+/* ---------- Platform contract table ---------- */
+.support-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.support-table th,
+.support-table td {
+    text-align: left;
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--kit-border);
+    vertical-align: top;
+    font-size: 15px;
+}
+.support-table th {
+    color: var(--kit-text-2);
+    font-weight: 600;
+    white-space: nowrap;
+    width: 110px;
+}
+.support-table td { color: var(--kit-text); }
+@media (max-width: 700px) {
+    .support-table th, .support-table td { padding: 10px 8px; font-size: 14px; }
+}
+
+/* ---------- Honest-limits callout ---------- */
+.callout {
+    padding: 16px 20px;
+    border: 1px dashed var(--kit-border-strong);
+    border-radius: var(--kit-radius-m);
+    background: var(--kit-surface);
+    color: var(--kit-text-2);
+    font-size: 14.5px;
+    line-height: 1.65;
+}
+
+/* ---------- Start-section extras ---------- */
+.start-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 34px;
+}
+.start-links a {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--kit-accent-strong);
+}
+html[data-theme="dark"] .start-links a { color: var(--kit-accent); }
+.start-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Language-specific links (hrefs differ per language) ---------- */
+html:lang(zh-CN) .lang-en { display: none !important; }
+html:lang(en) .lang-zh { display: none !important; }
+
+/* ---------- Icon visibility per theme ---------- */
+html[data-theme="light"] .kit-icon-moon { display: none; }
+html[data-theme="dark"] .kit-icon-sun { display: none; }

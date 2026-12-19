@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-kit-id="canal" data-kit-theme-key="canal-theme">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Canal — agent 原生、不绑定任何一家的 ECU 总线工作台</title>
+    <meta name="description" content="观测、仿真、诊断、自动化的 CAN 总线工作台：虚拟总线零硬件起步，DBC 全链，记录回放字节确定，无头 CLI 出确定性 JSON。开发预览，尚无安装包。">
+    <link rel="canonical" href="https://canal.jrtx.site/">
+    <meta name="theme-color" content="#D97757">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="TurLamAI">
+    <meta property="og:title" content="Canal — agent 原生的 ECU 总线工作台">
+    <meta property="og:description" content="观测、仿真、诊断、自动化：不绑定任何一家的 CAN 总线工作台。虚拟总线引擎与无头 CLI 已实测；开发预览。">
+    <meta property="og:url" content="https://canal.jrtx.site/">
+    <meta name="twitter:card" content="summary">
+
+    <!-- Theme pre-paint: apply before the stylesheet paints, no flash. -->
+    <script>
+        (function () {
+            var t;
+            try { t = localStorage.getItem('canal-theme'); } catch (e) { }
+            if (t !== 'dark' && t !== 'light') {
+                t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            document.documentElement.dataset.theme = t;
+        })();
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23D97757'/%3E%3Ctext x='50' y='70' font-size='58' font-weight='700' text-anchor='middle' fill='%23FFFFFF' font-family='Georgia,serif'%3EC%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="family.css">
+    <link rel="stylesheet" href="site.css"><!-- per-site sections only -->
+    <link rel="preload" href="fonts/newsreader-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <script src="family.js" defer></script>
+</head>
+
+<body>
+    <header class="kit-nav">
+        <div class="kit-container kit-nav-inner">
+            <a class="kit-brand" href="https://jrtx.site/">
+                <svg class="kit-brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#D97757"/><text x="50" y="72" font-size="64" font-weight="700" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif">λ</text></svg>
+                <span>TurLamAI</span>
+            </a>
+            <nav class="kit-nav-links" aria-label="Primary navigation">
+                <a href="#features" data-i18n="nav.features">能力</a>
+                <a href="#platform" data-i18n="nav.platform">平台契约</a>
+                <a href="#start" data-i18n="nav.start">从源码运行</a>
+                <a href="https://github.com/turlamai/canal" data-i18n="nav.github">GitHub</a>
+            </nav>
+            <div class="kit-nav-actions">
+                <div class="kit-lang">
+                    <button class="kit-lang-btn" type="button" aria-haspopup="true" aria-expanded="false">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c-4.6 4-4.6 8.4 0 12.4 4.6-4 4.6-8.4 0-12.4z"/></svg>
+                        <span class="kit-lang-current">简体中文</span>
+                    </button>
+                    <ul class="kit-lang-menu">
+                        <li><button type="button" data-kit-lang="zh">简体中文</button></li>
+                        <li><button type="button" data-kit-lang="en">English</button></li>
+                    </ul>
+                </div>
+                <button class="kit-icon-btn kit-theme-toggle" type="button" aria-pressed="false" aria-label="Theme">
+                    <svg class="kit-icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6L16 16M16 4l-1.4 1.4M5.4 14.6L4 16"/></svg>
+                    <svg class="kit-icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Hero -->
+        <section class="kit-hero" id="overview">
+            <div class="kit-container">
+                <p class="status-pill"><span class="status-dot" aria-hidden="true"></span><span data-i18n="hero.pill">P1 观测环 · 引擎、工作台与 CLI 已实测</span></p>
+                <span class="kit-eyebrow" data-i18n="hero.eyebrow">CAN 总线工作台 · 观测 · 仿真 · 诊断 · 自动化</span>
+                <h1><span data-i18n="hero.h1a">总线的日常座位，</span> <span class="kit-accent-word" data-i18n="hero.h1b">不绑定任何一家。</span></h1>
+                <p class="kit-lead" data-i18n="hero.lead">Canal 是一个 agent 原生、厂商中立的 ECU 总线工作台，瞄准那个封闭、按席授权、锁死单一平台的座位。观测环已经跑起来：虚拟总线引擎（有界环形缓冲，溢出永远计数、绝不静默）、DBC 解码与编码、系统 WebView 里的 trace 工作台、带完整性校验的记录与回放、无头确定性 CLI——每一条都带实测证据。SocketCAN、诊断栈与安装包随后落地。</p>
+                <div class="kit-btn-row">
+                    <a class="kit-btn kit-btn--primary" href="https://github.com/turlamai/canal">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2.5v10M6 9l4 4 4-4M3.5 16.5h13"/></svg>
+                        <span data-i18n="hero.cta-primary">查看源码与开发进展</span>
+                    </a>
+                    <a class="kit-btn kit-btn--secondary" href="https://jrtx.site/software/" data-i18n="hero.cta-secondary">返回产品目录</a>
+                </div>
+                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.badge">开发预览 · 尚无安装包 · AGPL-3.0 · Racket + C</span></p>
+
+                <div class="hero-visual">
+                    <div class="code-window">
+                        <div class="window-header">
+                            <div class="window-controls" aria-hidden="true"><span class="traffic-light close"></span><span class="traffic-light minimize"></span><span class="traffic-light maximize"></span></div>
+                            <div class="window-title" data-i18n="hero.term-title">canal — 真实命令与输出</div>
+                        </div>
+                        <div class="code-body"><span class="prompt">$</span> <span class="cmd">racket app/cli.rkt dump</span> <span class="dim">--dbc examples/demo.dbc --duration-ms 120</span>
+{"schema":"canal.dump/1","ok":<span class="str">true</span>,"dbc":"demo.dbc","count":3,"dropped":0,
+ "frames":[{"id":202,"name":"VehicleSpeed","ts":50,
+            "signals":{"SpeedKph":0.01,"OdometerKm":0.0}},
+           {"id":100,"name":"EngineState","ts":100,
+            "signals":{"EngineSpeed":0.25,<span class="flag">"IgnitionOn":"off"</span>}}, …]}
+
+<span class="prompt">$</span> <span class="cmd">racket app/cli.rkt record</span> <span class="dim">--dbc examples/demo.dbc --out ride.log</span>
+<span class="prompt">$</span> <span class="cmd">racket app/cli.rkt replay</span> <span class="dim">--log ride.log --dbc examples/demo.dbc</span>
+{"schema":"canal.dump/1","ok":<span class="str">true</span>,"count":8,
+ "log":{"frames":8,"gaps":0,"skipped":0},"frames":[ … <span class="flag">与 dump 逐帧一致</span> ]}</div>
+                    </div>
+                </div>
+                <p class="kit-hero-meta"><span class="kit-badge" data-i18n="hero.term-caption">真实命令与真实输出（长行截断展示）；同一参数永远产生相同字节——测试在进程边界上钉死了这一点。</span></p>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section class="kit-section" id="features">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="features.eyebrow">它做什么</span>
+                <h2 class="kit-h2"><span data-i18n="features.t1">观测环已实测，</span> <span class="kit-accent-word" data-i18n="features.t2">三期随后落地。</span></h2>
+                <p class="kit-lead" data-i18n="features.lead">P1 观测、P2 仿真、P3 诊断、P4 格式与自动化——每一期都以实测证据收口；下面是已经能跑的部分。</p>
+                <div class="kit-grid kit-grid--3" style="margin-top: 44px;">
+                    <div class="kit-card">
+                        <h3 data-i18n="f1.title">不绑定任何一家</h3>
+                        <p data-i18n="f1.body">SocketCAN 优先，厂商 USB 接口走薄而可审计的 C 绑定；支持矩阵只由实测证据扩行，不靠雄心。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f2.title">虚拟总线，零硬件起步</h3>
+                        <p data-i18n="f2.body">有界 latest-wins 环形缓冲，溢出与跳过全部如实计数、绝不静默。整条闭环不接任何硬件就能跑、就能进 CI。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f3.title">DBC 全链</h3>
+                        <p data-i18n="f3.body">家族 dbc 编解码（逐位精确对齐 cantools）：加载数据库、按 GenMsgCycleTime 生成演示流量、解码、编码，未知 id 从不报错。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f4.title">工作台与实测证据</h3>
+                        <p data-i18n="f4.body">系统 WebView 里的 trace 视图：8 000 msg/s 压测下按 poll 容量渲染，跳过与丢弃全部计数在指标条上。验收脚本非交互可复跑（verify.rkt）。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f5.title">记录与回放</h3>
+                        <p data-i18n="f5.body">canal.log/1 行式日志带完整性脚注——撒谎或被崩溃截断的日志读取时直接报错。CLI 录制/回放字节确定，回放输出与直采逐帧一致。</p>
+                    </div>
+                    <div class="kit-card">
+                        <h3 data-i18n="f6.title">agent 原生，不发明第二门语言</h3>
+                        <p data-i18n="f6.body">领域脚本是 Racket、配置是声明式 JSON；无头 CLI 出确定性 JSON 与不撒谎的退出码，MCP 服务器随 P4 落地。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Platform contract -->
+        <section class="kit-section kit-section--alt" id="platform">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="platform.eyebrow">平台契约</span>
+                <h2 class="kit-h2"><span data-i18n="platform.t1">矩阵只由</span> <span class="kit-accent-word" data-i18n="platform.t2">实测扩行。</span></h2>
+                <p class="kit-lead" data-i18n="platform.lead">声明 Linux / macOS / Windows，共享同一条虚拟总线无硬件路径；每一条真实硬件支持都要带实测证据才会出现在矩阵里。</p>
+                <table class="support-table" style="margin-top: 34px;">
+                    <tr><th data-i18n="pf.desktop">桌面端</th><td data-i18n="pf.desktop-v">Glaze 系统 WebView 工作台 + 纯 Racket 领域引擎（267 项契约测试）</td></tr>
+                    <tr><th data-i18n="pf.platforms">平台</th><td data-i18n="pf.platforms-v">Linux（深路径：SocketCAN 与 vcan CI）；macOS / Windows（厂商 USB 适配器经 C 绑定）；全平台共享虚拟总线</td></tr>
+                    <tr><th data-i18n="pf.input">输入</th><td data-i18n="pf.input-v">DBC 数据库（ARXML / LDF / ODX 随 P4）</td></tr>
+                    <tr><th data-i18n="pf.automation">自动化</th><td data-i18n="pf.automation-v">无头 CLI：dump / record / replay，确定性 JSON 与稳定退出码；?connect=1 引导参数驱动首任务验收；MCP 随 P4</td></tr>
+                    <tr><th data-i18n="pf.license">许可</th><td data-i18n="pf.license-v">AGPL-3.0，无收费门禁</td></tr>
+                    <tr><th data-i18n="pf.milestone">里程碑</th><td data-i18n="pf.milestone-v">P1 观测环第一、二片已实测交付：虚拟总线、DBC 全链、trace 工作台、记录回放、CLI（真机验收 8 k msg/s）；SocketCAN 腿、信号图、诊断栈与安装包随后</td></tr>
+                </table>
+                <div class="callout" style="margin-top: 34px;">
+                    <p data-i18n="pf.callout">当前没有可下载的安装包。工作台可从源码运行（Racket 9.3），虚拟总线与 CLI 无需任何硬件。声明即承诺：未实测的能力不上本页。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Getting started -->
+        <section class="kit-section" id="start">
+            <div class="kit-container">
+                <span class="kit-kicker" data-i18n="start.eyebrow">从源码运行</span>
+                <h2 class="kit-h2"><span data-i18n="start.t1">三步坐进</span> <span class="kit-accent-word" data-i18n="start.t2">观测环。</span></h2>
+                <div class="kit-steps" style="margin-top: 44px;">
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s1.title">拉源码、装依赖</h3>
+                        <p data-i18n="start.s1.body">git clone turlamai/canal；raco pkg 安装 glaze / dbc / crypto 三个依赖（README 里有逐条命令与版本 pin）。</p>
+                    </div>
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s2.title">打开工作台</h3>
+                        <p data-i18n="start.s2.body">racket main.rkt 启动桌面工作台：点 Connect，demo.dbc 的三条报文按 GenMsgCycleTime 开始流动，点任意行看解码。</p>
+                    </div>
+                    <div class="kit-step">
+                        <h3 data-i18n="start.s3.title">试试 agent 面</h3>
+                        <p data-i18n="start.s3.body">racket app/cli.rkt dump / record / replay——确定性 JSON、退出码不撒谎；267 项测试可用 raco test 一键复跑。</p>
+                    </div>
+                </div>
+                <div class="start-links">
+                    <a href="https://github.com/turlamai/canal" data-i18n="start.link-repo">GitHub 仓库 →</a>
+                    <a href="https://github.com/turlamai/canal/issues/1" data-i18n="start.link-issue">开发进度正本（issue #1）→</a>
+                    <a class="lang-zh" href="https://github.com/turlamai/canal/blob/main/README.zh-CN.md" data-i18n="start.link-readme">中文 README →</a>
+                    <a class="lang-en" href="https://github.com/turlamai/canal/blob/main/README.md" data-i18n="start.link-readme">README →</a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="kit-footer">
+        <div class="kit-container">
+            <div class="kit-footer-grid">
+                <div>
+                    <a class="kit-brand" href="https://jrtx.site/">
+                        <svg class="kit-brand-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#D97757"/><text x="50" y="72" font-size="64" font-weight="700" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif">λ</text></svg>
+                        <span>Canal</span>
+                    </a>
+                    <p class="kit-footer-tagline" data-i18n="footer.tagline">agent 原生、不绑定任何一家的 ECU 总线工作台。</p>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.product">产品</h4>
+                    <ul>
+                        <li><a href="#features" data-i18n="nav.features">能力</a></li>
+                        <li><a href="#platform" data-i18n="nav.platform">平台契约</a></li>
+                        <li><a href="https://github.com/turlamai/canal/releases" data-i18n="footer.releases">版本发布</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.family">家族</h4>
+                    <ul>
+                        <li><a href="https://jrtx.site/software/" data-i18n="footer.portal">全部产品</a></li>
+                        <li><a href="https://glaze.jrtx.site/">Glaze</a></li>
+                        <li><a href="https://github.com/turlamai/dbc">dbc</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 data-i18n="footer.legal">条款</h4>
+                    <ul>
+                        <li><a href="https://github.com/turlamai/canal/blob/main/LICENSE" data-i18n="footer.license">AGPL-3.0</a></li>
+                        <li><a href="https://github.com/turlamai/canal" data-i18n="nav.github">GitHub</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="kit-footer-bottom">
+                <span data-i18n="footer.copyright">© 2026 TurLamAI · Canal · 本地优先，隐私默认。</span>
+                <span class="kit-mono">site-kit v1.0.4</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Dictionaries: zh canonical, en complete. -->
+    <script type="application/json" id="kit-i18n">
+    {
+        "zh": {
+            "nav.features": "能力", "nav.platform": "平台契约", "nav.start": "从源码运行", "nav.github": "GitHub",
+            "hero.pill": "P1 观测环 · 引擎、工作台与 CLI 已实测",
+            "hero.eyebrow": "CAN 总线工作台 · 观测 · 仿真 · 诊断 · 自动化",
+            "hero.h1a": "总线的日常座位，",
+            "hero.h1b": "不绑定任何一家。",
+            "hero.lead": "Canal 是一个 agent 原生、厂商中立的 ECU 总线工作台，瞄准那个封闭、按席授权、锁死单一平台的座位。观测环已经跑起来：虚拟总线引擎（有界环形缓冲，溢出永远计数、绝不静默）、DBC 解码与编码、系统 WebView 里的 trace 工作台、带完整性校验的记录与回放、无头确定性 CLI——每一条都带实测证据。SocketCAN、诊断栈与安装包随后落地。",
+            "hero.cta-primary": "查看源码与开发进展",
+            "hero.cta-secondary": "返回产品目录",
+            "hero.badge": "开发预览 · 尚无安装包 · AGPL-3.0 · Racket + C",
+            "hero.term-title": "canal — 真实命令与输出",
+            "hero.term-caption": "真实命令与真实输出（长行截断展示）；同一参数永远产生相同字节——测试在进程边界上钉死了这一点。",
+            "features.eyebrow": "它做什么",
+            "features.t1": "观测环已实测，",
+            "features.t2": "三期随后落地。",
+            "features.lead": "P1 观测、P2 仿真、P3 诊断、P4 格式与自动化——每一期都以实测证据收口；下面是已经能跑的部分。",
+            "f1.title": "不绑定任何一家",
+            "f1.body": "SocketCAN 优先，厂商 USB 接口走薄而可审计的 C 绑定；支持矩阵只由实测证据扩行，不靠雄心。",
+            "f2.title": "虚拟总线，零硬件起步",
+            "f2.body": "有界 latest-wins 环形缓冲，溢出与跳过全部如实计数、绝不静默。整条闭环不接任何硬件就能跑、就能进 CI。",
+            "f3.title": "DBC 全链",
+            "f3.body": "家族 dbc 编解码（逐位精确对齐 cantools）：加载数据库、按 GenMsgCycleTime 生成演示流量、解码、编码，未知 id 从不报错。",
+            "f4.title": "工作台与实测证据",
+            "f4.body": "系统 WebView 里的 trace 视图：8 000 msg/s 压测下按 poll 容量渲染，跳过与丢弃全部计数在指标条上。验收脚本非交互可复跑（verify.rkt）。",
+            "f5.title": "记录与回放",
+            "f5.body": "canal.log/1 行式日志带完整性脚注——撒谎或被崩溃截断的日志读取时直接报错。CLI 录制/回放字节确定，回放输出与直采逐帧一致。",
+            "f6.title": "agent 原生，不发明第二门语言",
+            "f6.body": "领域脚本是 Racket、配置是声明式 JSON；无头 CLI 出确定性 JSON 与不撒谎的退出码，MCP 服务器随 P4 落地。",
+            "platform.eyebrow": "平台契约",
+            "platform.t1": "矩阵只由",
+            "platform.t2": "实测扩行。",
+            "platform.lead": "声明 Linux / macOS / Windows，共享同一条虚拟总线无硬件路径；每一条真实硬件支持都要带实测证据才会出现在矩阵里。",
+            "pf.desktop": "桌面端", "pf.desktop-v": "Glaze 系统 WebView 工作台 + 纯 Racket 领域引擎（267 项契约测试）",
+            "pf.platforms": "平台", "pf.platforms-v": "Linux（深路径：SocketCAN 与 vcan CI）；macOS / Windows（厂商 USB 适配器经 C 绑定）；全平台共享虚拟总线",
+            "pf.input": "输入", "pf.input-v": "DBC 数据库（ARXML / LDF / ODX 随 P4）",
+            "pf.automation": "自动化", "pf.automation-v": "无头 CLI：dump / record / replay，确定性 JSON 与稳定退出码；?connect=1 引导参数驱动首任务验收；MCP 随 P4",
+            "pf.license": "许可", "pf.license-v": "AGPL-3.0，无收费门禁",
+            "pf.milestone": "里程碑", "pf.milestone-v": "P1 观测环第一、二片已实测交付：虚拟总线、DBC 全链、trace 工作台、记录回放、CLI（真机验收 8 k msg/s）；SocketCAN 腿、信号图、诊断栈与安装包随后",
+            "pf.callout": "当前没有可下载的安装包。工作台可从源码运行（Racket 9.3），虚拟总线与 CLI 无需任何硬件。声明即承诺：未实测的能力不上本页。",
+            "start.eyebrow": "从源码运行",
+            "start.t1": "三步坐进",
+            "start.t2": "观测环。",
+            "start.s1.title": "拉源码、装依赖",
+            "start.s1.body": "git clone turlamai/canal；raco pkg 安装 glaze / dbc / crypto 三个依赖（README 里有逐条命令与版本 pin）。",
+            "start.s2.title": "打开工作台",
+            "start.s2.body": "racket main.rkt 启动桌面工作台：点 Connect，demo.dbc 的三条报文按 GenMsgCycleTime 开始流动，点任意行看解码。",
+            "start.s3.title": "试试 agent 面",
+            "start.s3.body": "racket app/cli.rkt dump / record / replay——确定性 JSON、退出码不撒谎；267 项测试可用 raco test 一键复跑。",
+            "start.link-repo": "GitHub 仓库 →",
+            "start.link-issue": "开发进度正本（issue #1）→",
+            "start.link-readme": "中文 README →",
+            "footer.tagline": "agent 原生、不绑定任何一家的 ECU 总线工作台。",
+            "footer.product": "产品", "footer.family": "家族", "footer.legal": "条款",
+            "footer.releases": "版本发布", "footer.portal": "全部产品", "footer.license": "AGPL-3.0",
+            "footer.copyright": "© 2026 TurLamAI · Canal · 本地优先，隐私默认。"
+        },
+        "en": {
+            "nav.features": "Capabilities", "nav.platform": "Platform contract", "nav.start": "Run from source", "nav.github": "GitHub",
+            "hero.pill": "P1 observe loop · engine, workbench and CLI measured",
+            "hero.eyebrow": "The CAN bus workbench · observe · simulate · diagnose · automate",
+            "hero.h1a": "The daily bus seat,",
+            "hero.h1b": "owned by no vendor.",
+            "hero.lead": "Canal is an agent-native, vendor-neutral ECU bus workbench aimed at the seat long held by a closed, seat-licensed, single-platform toolchain. The observe loop already runs: a virtual-bus engine (bounded ring, overflow always counted, never silent), DBC decode and encode, a trace workbench in the system WebView, record and replay with integrity footers, and a deterministic headless CLI — every claim carries measured evidence. SocketCAN, diagnostics and installers land next.",
+            "hero.cta-primary": "Source and development status",
+            "hero.cta-secondary": "Back to the catalog",
+            "hero.badge": "Development preview · no installer yet · AGPL-3.0 · Racket + C",
+            "hero.term-title": "canal — real commands and output",
+            "hero.term-caption": "Real commands, real output (long lines trimmed for display); the same arguments always produce the same bytes — the tests pin this across process boundaries.",
+            "features.eyebrow": "What it does",
+            "features.t1": "The observe loop is measured;",
+            "features.t2": "three phases follow.",
+            "features.lead": "P1 observe, P2 simulate, P3 diagnose, P4 formats and automation — every phase closes on measured evidence. Below is what already runs.",
+            "f1.title": "Vendor-neutral by construction",
+            "f1.body": "SocketCAN first; vendor USB interfaces through thin, auditable C bindings. The support matrix only grows by measured evidence, never by ambition.",
+            "f2.title": "Virtual bus, zero hardware",
+            "f2.body": "A bounded latest-wins ring: overflow and skips are always counted, never silent. The whole loop runs — and CI-tests — without any hardware on the bench.",
+            "f3.title": "The DBC full chain",
+            "f3.body": "The family dbc codec (bit-exact against cantools): load databases, generate demo traffic from GenMsgCycleTime, decode and encode; unknown ids never error.",
+            "f4.title": "A workbench with measured evidence",
+            "f4.body": "The trace view in the system WebView: under an 8,000 msg/s burst it renders at the poll ceiling with every skip and drop counted on the metrics strip. The acceptance script re-runs non-interactively (verify.rkt).",
+            "f5.title": "Record and replay",
+            "f5.body": "canal.log/1 line logs carry an integrity footer — a log that lies, or was truncated by a crash, fails loudly on read. CLI record/replay is byte-deterministic; replay emits exactly what a direct dump reports.",
+            "f6.title": "Agent-native, no second language",
+            "f6.body": "Domain scripting is Racket and configuration is declarative JSON; the headless CLI emits deterministic JSON with exit codes that never lie. The MCP server lands with P4.",
+            "platform.eyebrow": "Platform contract",
+            "platform.t1": "The matrix only grows",
+            "platform.t2": "by measurement.",
+            "platform.lead": "Linux, macOS and Windows are declared, all sharing the virtual-bus no-hardware path; every real-hardware row must carry measured evidence before it appears.",
+            "pf.desktop": "Desktop", "pf.desktop-v": "Glaze system-WebView workbench + a pure-Racket domain engine (267 contract tests)",
+            "pf.platforms": "Platforms", "pf.platforms-v": "Linux (the deep path: SocketCAN with vcan CI); macOS / Windows (vendor USB adapters through C bindings); the virtual bus shared everywhere",
+            "pf.input": "Input", "pf.input-v": "DBC databases (ARXML / LDF / ODX with P4)",
+            "pf.automation": "Automation", "pf.automation-v": "Headless CLI: dump / record / replay with deterministic JSON and stable exit codes; the ?connect=1 bootstrap query drives first-run acceptance; MCP with P4",
+            "pf.license": "License", "pf.license-v": "AGPL-3.0, no paid gate",
+            "pf.milestone": "Milestone", "pf.milestone-v": "P1 observe slices one and two are measured and delivered: virtual bus, the DBC full chain, trace workbench, record/replay, CLI (real-window acceptance at 8k msg/s); the SocketCAN leg, signal graphs, diagnostics and installers follow",
+            "pf.callout": "There is no downloadable installer yet. The workbench runs from source (Racket 9.3); the virtual bus and the CLI need no hardware. Declaration is commitment: nothing unmeasured appears on this page.",
+            "start.eyebrow": "Run from source",
+            "start.t1": "Three steps into",
+            "start.t2": "the observe loop.",
+            "start.s1.title": "Clone and install",
+            "start.s1.body": "git clone turlamai/canal; install the three dependencies (glaze / dbc / crypto) with raco pkg — the README carries every command with its version pin.",
+            "start.s2.title": "Open the workbench",
+            "start.s2.body": "racket main.rkt starts the desktop workbench: click Connect and the three demo.dbc messages start flowing at their GenMsgCycleTime; click any row for the decode.",
+            "start.s3.title": "Try the agent face",
+            "start.s3.body": "racket app/cli.rkt dump / record / replay — deterministic JSON, exit codes that never lie; all 267 tests re-run with one raco test.",
+            "start.link-repo": "GitHub repository →",
+            "start.link-issue": "Development record (issue #1) →",
+            "start.link-readme": "README →",
+            "footer.tagline": "The agent-native, vendor-neutral ECU bus workbench.",
+            "footer.product": "Product", "footer.family": "Family", "footer.legal": "Legal",
+            "footer.releases": "Releases", "footer.portal": "All products", "footer.license": "AGPL-3.0",
+            "footer.copyright": "© 2026 TurLamAI · Canal · Local-first, private by default."
+        }
+    }
+    </script>
+</body>
+
+</html>
