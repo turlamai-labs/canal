@@ -11,6 +11,29 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **Stimulus — the P2 write path (`api/bus/send`)**: send one frame
+  onto the live bus. On the virtual bus it lands in the ring — trace,
+  signals and the recorder all consume it on the generators' own
+  relative clock; on a SocketCAN session it is written to the wire
+  through the transport's own fd (every other socket on the interface
+  receives it; the sender never receives its own frame, CAN_RAW
+  default — the trace shows what the bus delivers to us, and what we
+  send is not that). Frame-format honesty: an id over the 11-bit (or
+  29-bit extended) ceiling, a classic DLC over 8, bad hex, or a
+  stopped bus each answer a stable key (`err-bad-id`, `err-bad-dlc`,
+  `err-bad-hex`, `err-not-running`). The fd now belongs to the engine
+  (`#:fd-box` + idempotent `socketcan-close-open!`): custodian
+  termination never runs the reader's close tail, so every stop and
+  connect face closes it explicitly — no leaked descriptors, and the
+  CI socket legs pin the own-frame-is-not-echoed semantics with a
+  second reader on the same vcan.
+- **VAL_ choice reverse-lookup (encode's exact inverse of decode)**:
+  enumerated signals accept the raw number or the choice NAME the
+  decode face answers — `"on"` encodes the same bit `1` does, so a
+  decoded view can be edited and sent back. A name outside the VAL_
+  table, or a string on a non-enumerated signal, raises through the
+  stable `err-encode` key — never a silent zero.
+
 - **Signals & Adapters screens (the three-view workbench)**: one window,
   three views over one shared session — the trace pipeline never stops
   while another view is visible. Signals samples a new appended route

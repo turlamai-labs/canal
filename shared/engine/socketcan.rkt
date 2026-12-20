@@ -10,8 +10,11 @@
 ;; Cross-platform honesty: the module compiles everywhere (the libc
 ;; symbols exist on every Unix), and every entry point answers
 ;; `can-supported?` first — on non-Linux or a missing interface the
-;; callers get a clean exn, never a half-open state. Receive-only for
-;; P1 observe; the write path (stimulus) lands with P2.
+;; callers get a clean exn, never a half-open state. The write path
+;; (`socketcan-send!`) shares the reader's socket: frames written to
+;; the wire are visible to every other socket on the interface (the
+;; sender does not receive its own frames — CAN_RAW default, the
+;; honest bus semantics).
 
 (require ffi/unsafe
          racket/file
@@ -26,6 +29,7 @@
          can-interfaces
          socketcan-open!
          socketcan-close!
+         socketcan-close-open!
          socketcan-start!
          socketcan-send!
          make-can-frame-bytes
@@ -134,6 +138,17 @@
 (define (socketcan-close! fd)
   (libc-close fd))
 
+;; Idempotent close through an fd box: the fd outlives the reader
+;; thread (a custodian stop kills the thread at a suspension point
+;; without running its close tail), so the engine owns the close —
+;; the stop path calls this, the reader clears the box on natural
+;; exit, and a second call is a no-op.
+(define (socketcan-close-open! fd-box)
+  (define fd (unbox fd-box))
+  (when (and fd (exact-nonnegative-integer? fd))
+    (libc-close fd)
+    (set-box! fd-box #f)))
+
 ;; ---- reader loop ---------------------------------------------------------------
 
 ;; One reader thread: non-blocking read (a stopped bus can always be
@@ -142,10 +157,14 @@
 ;; accounting the virtual bus and the trace view use. The thread
 ;; registers itself like the built-in generators, so vbus-stop! owns
 ;; its lifecycle.
-(define (socketcan-start! bus ifname)
+;; The fd is reported through `fd-box` when given: the P2 stimulus
+;; write path uses the same socket, and the engine closes it on stop
+;; (custodian termination does not run the thread's close tail).
+(define (socketcan-start! bus ifname #:fd-box [fd-box #f])
   (define fd (socketcan-open! ifname))
   (define started (current-inexact-milliseconds))
   (define buf (make-bytes CAN-FRAME-SIZE))
+  (when fd-box (set-box! fd-box fd))
   ;; The reader lives under its own custodian, registered with the bus:
   ;; vbus-stop! shuts it down from any request context (kill-thread
   ;; across glaze handler custodians is refused — the same lifecycle
@@ -169,8 +188,10 @@
               ;; reapable; anything else is a closed socket, fall through.
               (when (= (saved-errno) EAGAIN)
                 (sleep 0.01)
-                (loop))])
-           (socketcan-close! fd))))))
+                (loop))]))
+         ;; Natural exit owns the close and the box.
+         (socketcan-close! fd)
+         (when fd-box (set-box! fd-box #f))))))
   (vbus-register-thread! bus thd cust)
   thd)
 

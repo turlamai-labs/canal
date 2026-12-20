@@ -32,6 +32,7 @@
    'phrase-record-started "Recording bus traffic to ~a."
    'phrase-record-stopped "Recording stopped: ~a frames, ~a gap markers, ~a frames skipped."
    'phrase-replay-started "Replaying log: ~a frames."
+   'phrase-sent "Frame ~a sent (~a bytes)."
 
    ;; ---- workbench controls ----
    'btn-connect "Connect"
@@ -90,4 +91,7 @@
    'err-no-dialog "File dialogs need the desktop app; use the CLI in a terminal."
    'err-unexpected "Something failed inside the engine."
    'err-log-parse "This file is not a readable canal.log/1 log."
-   'err-encode "Encoding failed: check the signal names and values."))
+   'err-encode "Encoding failed: check the signal names and values."
+   'err-not-running "The bus is not running — connect first."
+   'err-bad-id "The id does not fit the frame format (11-bit, or 29-bit extended)."
+   'err-bad-dlc "Classic CAN carries at most 8 bytes."))

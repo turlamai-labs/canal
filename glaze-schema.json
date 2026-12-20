@@ -37,6 +37,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/bus/send"
+    },
+    {
+      "method": "POST",
       "path": "/api/trace/poll"
     },
     {
@@ -165,6 +169,44 @@
         "errors": [],
         "name": "busInterfaces",
         "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busSend",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "data",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
           {
             "name": "lang",
             "type": {

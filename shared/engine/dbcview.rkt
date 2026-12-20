@@ -114,9 +114,39 @@
 ;; an inactive multiplexed signal, raises exn:fail from the family codec
 ;; and the caller maps it to a stable key. Signals absent from the map
 ;; stay at zero bits (the codec's documented behavior).
+;;
+;; Enumerated signals accept either the raw number or the choice NAME
+;; the decode face answers ("on", "off") — decode's exact inverse, so a
+;; decoded view can be edited and sent back (the stimulus round-trip).
+;; A name the signal's VAL_ table does not carry raises; a string on a
+;; non-enumerated signal raises (never a silent zero).
+(define (encode-choice-raw sig value)
+  (for/first ([(raw name) (in-hash (signal-choices sig))]
+              #:when (equal? name value))
+    raw))
+
+(define (encode-value m name value)
+  (define sig (message-signal m name))
+  (cond
+    [(not (string? value)) value]
+    [(and sig (signal-choices sig))
+     (or (encode-choice-raw sig value)
+         (error 'session-encode "~a is not a VAL_ choice of ~a"
+                value name))]
+    [sig (error 'session-encode
+                "signal ~a is not enumerated; ~a must be a raw number"
+                name value)]
+    ;; Unknown signal name: the codec owns that error.
+    [else value]))
+
 (define (session-encode session id extended? values)
   (define m (hash-ref (dbc-session-by-id session) (cons id extended?) #f))
   (and m
        (hasheq 'message (message-name m)
                'dlc (message-dlc m)
-               'data (message-encode m values))))
+               ;; NB: the parameter is `values`, so racket's values
+               ;; function is shadowed here — for/fold, not for/hasheq.
+               'data (message-encode m
+                        (for/fold ([acc (hasheq)])
+                            ([(name value) (in-hash values)])
+                          (hash-set acc name (encode-value m name value)))))))

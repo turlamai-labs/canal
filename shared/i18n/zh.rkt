@@ -32,6 +32,7 @@
    'phrase-record-started "正在把总线流量记录到 ~a。"
    'phrase-record-stopped "记录已停止：~a 帧、~a 个断点标记、跳过 ~a 帧。"
    'phrase-replay-started "回放日志：~a 帧。"
+   'phrase-sent "帧 ~a 已发送（~a 字节）。"
 
    ;; ---- 工作台控件 ----
    'btn-connect "连接"
@@ -90,4 +91,7 @@
    'err-no-dialog "文件对话框需要桌面应用；在终端里请使用 CLI。"
    'err-unexpected "引擎内部发生错误。"
    'err-log-parse "这个文件不是可读的 canal.log/1 日志。"
-   'err-encode "编码失败：请检查信号名与取值。"))
+   'err-encode "编码失败：请检查信号名与取值。"
+   'err-not-running "总线未运行——请先连接。"
+   'err-bad-id "id 超出帧格式（11 位，或 29 位扩展）。"
+   'err-bad-dlc "经典 CAN 最多 8 字节。"))

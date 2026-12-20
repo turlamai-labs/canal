@@ -176,6 +176,12 @@
 ;; ("socketcan:can0"). The adapters face reports honest per-row state.
 (define current-interface-box (box "virtual"))
 
+;; The connected SocketCAN transport's fd (the P2 stimulus write path
+;; shares the reader's socket). #f on virtual or when stopped: every
+;; stop/connect face closes it explicitly — custodian termination
+;; never runs the reader's close tail.
+(define socketcan-fd-box (box #f))
+
 ;; ---- schedule ----------------------------------------------------------------
 
 ;; The live schedule: DBC cycle times when the database declares them,
@@ -263,6 +269,7 @@
        ;; sequence (the response says whether that happened).
        (define rec-stats (stop-recorder-if-active!))
        (vbus-stop! bus)
+       (socketcan-close-open! socketcan-fd-box)
        (vbus-clear! bus)
        (cond
          [(or (equal? interface "") (equal? interface "virtual"))
@@ -282,7 +289,7 @@
           (with-handlers
               ([exn:fail?
                 (lambda (e) (raise-canal-error 'err-iface #:detail (exn-message e)))])
-            (socketcan-start! bus ifname))
+            (socketcan-start! bus ifname #:fd-box socketcan-fd-box))
           (set-box! current-interface-box interface)
           (hasheq 'ok #t
                   'running #t
@@ -308,6 +315,7 @@
        (define bus (session-bus sess))
        (define rec-stats (stop-recorder-if-active!))
        (set-box! current-interface-box "virtual")
+       (socketcan-close-open! socketcan-fd-box)
        (vbus-clear! bus)
        (vbus-start! bus sched)
        (hasheq 'ok #t
@@ -325,10 +333,50 @@
        (define l (norm-lang lang))
        (define bus (session-bus (current)))
        (vbus-stop! bus)
+       (socketcan-close-open! socketcan-fd-box)
        (hasheq 'ok #t
                'running (vbus-running? bus)
                'phrase (s l 'phrase-stopped)
                'stats (vbus-stats bus))))]
+
+  ;; ---- stimulus (the P2 write path) -----------------------------------
+  ;; Send one frame. On the virtual bus it lands in the ring — trace,
+  ;; signals and the recorder all see it, on the same relative clock as
+  ;; the generators. On a SocketCAN session it is written to the wire
+  ;; through the transport's own fd: every other socket on the
+  ;; interface receives it; the sender does not receive its own frame
+  ;; (CAN_RAW default — the trace shows what the bus delivers to us,
+  ;; and what we send is not that).
+  [(POST "api/bus/send" #:returns GValue)
+   (bus-send [id GInt64] [ext GInt64 0] [data GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define bus (session-bus (current)))
+       (unless (vbus-running? bus) (raise-canal-error 'err-not-running))
+       (define extended? (> ext 0))
+       (when (> id (if extended? #x1FFFFFFF #x7FF))
+         (raise-canal-error 'err-bad-id))
+       (define payload (hex->bytes data))
+       (unless payload (raise-canal-error 'err-bad-hex))
+       (when (> (bytes-length payload) 8)
+         (raise-canal-error 'err-bad-dlc))
+       (cond
+         [(and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
+               (unbox socketcan-fd-box))
+          (socketcan-send! (unbox socketcan-fd-box) id payload
+                           #:extended? extended?)]
+         [else
+          (vbus-push! bus id payload
+                      #:extended? extended?
+                      #:ts (- (current-inexact-milliseconds)
+                              (vbus-started-at bus)))])
+       (hasheq 'ok #t
+               'id id 'ext extended?
+               'dlc (bytes-length payload)
+               'phrase (format (s l 'phrase-sent)
+                               (format "0x~x" id)
+                               (bytes-length payload)))))]
 
   ;; ---- trace ----------------------------------------------------------
 
@@ -535,6 +583,7 @@
             (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-log-parse #:detail (exn-message e)))])
               (read-log (string->path src))))
           (define bus (session-bus (current)))
+          (socketcan-close-open! socketcan-fd-box)
           (vbus-clear! bus)
           (vbus-play-start! bus frames)
           (hasheq 'ok #t
@@ -584,8 +633,9 @@
   ;; The other half of the DBC full chain: a signal-value map becomes a
   ;; DLC-sized payload. Unknown ids answer known #f (same as decode);
   ;; signal names the message does not carry surface as a stable error
-  ;; key with the codec's message as detail. Values are raw (VAL_ choice
-  ;; reverse-lookup lands with the P2 stimulus work).
+  ;; key with the codec's message as detail. Enumerated signals accept
+  ;; the raw number or the choice NAME decode answers (VAL_ reverse
+  ;; lookup) — a name outside the table raises through the same key.
   [(POST "api/trace/encode" #:returns GValue)
    (trace-encode [id GInt64] [ext GInt64 0] [signals GValue] [lang GString "en"])
    (guard (norm-lang lang)
@@ -778,6 +828,53 @@
     (check-equal? (hash-ref (trace-encode 100 0 (hasheq 'Nope 1) "en") 'error-key)
                   'err-encode)
     (check-false (hash-ref (trace-encode 999 0 (hasheq 'EngineSpeed 1) "en") 'known))
+
+    ;; ---- VAL_ choice reverse-lookup: decode's exact inverse -----------
+    ;; IgnitionOn "on" encodes the same bit the numeric face does;
+    ;; decoding the payload answers the name back.
+    (define enc-name (trace-encode 100 0 (hasheq 'IgnitionOn "on") "en"))
+    (check-true (hash-ref enc-name 'known))
+    (check-equal? (hash-ref enc-name 'data) "0000008000000000")
+    (define name-decoded (trace-decode 100 0 (hash-ref enc-name 'data) "en"))
+    (check-equal? (hash-ref (hash-ref name-decoded 'signals) 'IgnitionOn) "on")
+    ;; A name outside the VAL_ table, or a string on a signal without
+    ;; choices: stable error key, never a silent zero.
+    (check-equal? (hash-ref (trace-encode 100 0 (hasheq 'IgnitionOn "bogus") "en")
+                            'error-key)
+                  'err-encode)
+    (check-equal? (hash-ref (trace-encode 100 0 (hasheq 'EngineSpeed "fast") "en")
+                            'error-key)
+                  'err-encode)
+
+    ;; ---- stimulus: the P2 write path ------------------------------------
+    (define send-bus (session-bus (current)))
+    (vbus-stop! send-bus)
+    (vbus-clear! send-bus)
+    ;; A stopped bus is honest about it.
+    (check-equal? (hash-ref (bus-send 123 0 "DEADBEEF" "en") 'error-key)
+                  'err-not-running)
+    (define svi (bus-connect-iface "en" "virtual"))
+    (check-true (hash-ref svi 'ok))
+    (define sent (bus-send #x123 0 "DEADBEEF" "en"))
+    (check-true (hash-ref sent 'ok))
+    (check-equal? (hash-ref sent 'dlc) 4)
+    (sleep 0.05)
+    ;; The frame lands in the ring: the trace, signals and recorder
+    ;; faces all consume it like generator traffic (ts on the same
+    ;; relative clock, so it renders in place).
+    (define-values (sframes _scursor _sskipped) (vbus-poll send-bus 0 500))
+    (define sent-frame (findf (lambda (f) (= (frame-id f) #x123)) sframes))
+    (check-true (and sent-frame #t))
+    (check-equal? (bytes->hex (frame-data sent-frame)) "DEADBEEF")
+    (check-true (>= (frame-ts sent-frame) 0))
+    ;; Extended ids ride the 29-bit lane; frame-format honesty: an id
+    ;; over the 11-bit ceiling without the extended flag, a classic
+    ;; DLC over 8, and bad hex each answer their stable key.
+    (check-true (hash-ref (bus-send #x12345 1 "01" "en") 'ok))
+    (check-equal? (hash-ref (bus-send #x800 0 "01" "en") 'error-key) 'err-bad-id)
+    (check-equal? (hash-ref (bus-send 5 0 "010203040506070809" "en") 'error-key)
+                  'err-bad-dlc)
+    (check-equal? (hash-ref (bus-send 5 0 "XYZ" "en") 'error-key) 'err-bad-hex)
 
     (delete-directory/files log-dir)
     ;; Reset for other tests.

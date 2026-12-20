@@ -64,8 +64,10 @@
    ;; engine reader receives into the same ring the trace polls. This is
    ;; the P1 hardware-adjacent leg exercised without hardware.
    (define bus (make-vbus #:capacity 64))
-   (define thd (socketcan-start! bus "vcan0"))
+   (define r-box (box #f))
+   (define thd (socketcan-start! bus "vcan0" #:fd-box r-box))
    (check-true (vbus-running? bus))
+   (check-true (exact-nonnegative-integer? (unbox r-box)))
    (define w (socketcan-open! "vcan0"))
    (socketcan-send! w #x100 (bytes #x11 #x22))
    (socketcan-send! w #x201 (bytes #xDE #xAD #xBE #xEF))
@@ -89,10 +91,45 @@
    (check-true (frame-extended? (third got)))
    (check-false (frame-extended? (first got)))
 
-   ;; vbus-stop! reaps the reader like any generator (no half-open state).
+   ;; vbus-stop! reaps the reader like any generator (no half-open
+   ;; state); the custodian kill never runs the close tail, so the
+   ;; engine's explicit close owns the fd — and it is idempotent.
    (vbus-stop! bus)
    (check-false (vbus-running? bus))
+   (socketcan-close-open! r-box)
+   (socketcan-close-open! r-box)
+   (check-false (unbox r-box))
    (socketcan-close! w)
+
+   ;; The stimulus leg: a frame written through the reader's OWN fd (the
+   ;; route's write path) reaches every OTHER socket on the interface —
+   ;; and the sender's own ring stays silent (CAN_RAW never echoes own
+   ;; frames; the trace shows what the bus delivers to us).
+   (define bus2 (make-vbus #:capacity 64))
+   (define fd-box (box #f))
+   (socketcan-start! bus2 "vcan0" #:fd-box fd-box)
+   (define bus3 (make-vbus #:capacity 64))
+   (define obs-box (box #f))
+   (socketcan-start! bus3 "vcan0" #:fd-box obs-box)
+   (socketcan-send! (unbox fd-box) #x321 (bytes #xCA #xFE))
+   (define got2 '())
+   (define deadline2 (+ (current-inexact-milliseconds) 2000))
+   (let loop2 ()
+     (define-values (frames next skipped) (vbus-poll bus3 0 100))
+     (set! got2 (append got2 frames))
+     (unless (or (pair? got2)
+                 (> (current-inexact-milliseconds) deadline2))
+       (sleep 0.05)
+       (loop2)))
+   (check-equal? (map frame-id got2) '(#x321))
+   (check-equal? (frame-data (first got2)) (bytes #xCA #xFE))
+   (sleep 0.15)
+   (define-values (own _n2 _s2) (vbus-poll bus2 0 100))
+   (check-equal? own '())
+   (vbus-stop! bus2)
+   (vbus-stop! bus3)
+   (socketcan-close-open! fd-box)
+   (socketcan-close-open! obs-box)
 
    ;; A nonexistent interface answers a clean exn.
    (check-exn exn:fail? (lambda () (socketcan-open! "canX")))])

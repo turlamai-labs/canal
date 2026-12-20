@@ -43,6 +43,7 @@
          vbus-play-start!
          vbus-register-thread!
          vbus-stop!
+         vbus-started-at
          vbus-running?)
 
 ;; ---- schedule ----------------------------------------------------------------
