@@ -162,6 +162,36 @@ the capture) with engine-side truth (printed by the script).
   Browser layout, pointer use, desktop integration and owner review remain
   open. See [review steps](README.md).
 
+- 2026-12-20 — the Signals and Adapters screens landed as the third
+  production view over the same session (one window, three views; the
+  trace pipeline never stops while another view is visible). Signals
+  samples `api/signals/live` — the engine's newest-retained-frame-per-id
+  face (`vbus-latest`, no cursor to keep) — at 10 Hz into a fixed
+  240-point ring with the prototype's strip-chart draw (the line moves
+  because the data moves); the live-values table keeps one pooled row per
+  message. Adapters renders the engine's own interface inventory with
+  per-row lifecycle (connect/stop over the same routes the strip uses)
+  plus the database and recorder state; the vendor USB row stays an
+  honest `planned` pill until hardware-in-loop measurement. Bootstrap
+  query extended: `?view=trace|signals|adapters` drives the screens
+  without a human click; `verify.rkt` asserts all three legs (six
+  verdicts) on the demo and burst fixtures.
+  The three-leg acceptance run caught a third real bug the unit suite
+  could not see: `kill-thread` across glaze request custodians is
+  refused ("the current custodian does not solely manage the specified
+  thread"), so a re-connect over the real bridge raised and LEAKED the
+  previous generators pushing forever — the production Stop path had
+  the same landmine. Threads now live under per-start custodians and
+  `vbus-stop!` shuts them down (works from any context); regression
+  anchor added (cross-custodian stop). The run also surfaced missing
+  i18n keys (`btn-record`/`btn-replay`/`btn-stop-record` had been
+  showing as raw key names on the buttons) — fixed en+zh.
+  Post-fix legs: status "Virtual bus running with the demo schedule.",
+  bus 34/s, decoded values live; burst leg ALL PASS at the measured
+  ceiling with honest overflow counters. Environment note: the installed
+  `keel` package lagged the glaze dependency chain (`keel/semver`
+  missing → stale compiled-cache linklet mismatch); resolved by
+  `raco pkg update --auto keel` + `raco make` rebuild.
 - 2026-12-19 — first-verification closed on the real product surface:
   production trace view wired to the engine, measured in the real WebView
   (demo leg full fidelity, burst leg sampling honestly at the poll

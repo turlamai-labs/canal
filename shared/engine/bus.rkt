@@ -35,6 +35,7 @@
          vbus?
          vbus-push!
          vbus-poll
+         vbus-latest
          vbus-clear!
          vbus-stats
          vbus-oldest-seq
@@ -106,12 +107,12 @@
 
 ;; ---- ring ---------------------------------------------------------------------
 
-(struct vbus (sema vec cap head count next-seq dropped started-at threads)
+(struct vbus (sema vec cap head count next-seq dropped started-at threads custs)
   #:transparent
   #:mutable)
 
 (define (make-vbus #:capacity [capacity 8192])
-  (vbus (make-semaphore 1) (make-vector capacity #f) capacity 0 0 1 0 0 '()))
+  (vbus (make-semaphore 1) (make-vector capacity #f) capacity 0 0 1 0 0 '() '()))
 
 ;; Seq of the oldest retained frame.
 (define (vbus-oldest-seq b)
@@ -157,6 +158,26 @@
 
 ;; Reset the ring and the sequence (the UI resets its cursor with the
 ;; trace/clear route in the same breath).
+;; The newest retained frame per distinct (id, extended?) within the
+;; last `scan` entries — the signals face reads the live value of every
+;; message without a cursor. Scanning stops early once every distinct
+;; id in the window has been seen.
+(define (vbus-latest b [scan 512])
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (define count (vbus-count b))
+      (define n (min scan count))
+      (define seen (make-hash))
+      (define out '())
+      (for ([i (in-range 0 n)])
+        (define idx (modulo (+ (vbus-head b) (- count 1 i)) (vbus-cap b)))
+        (define f (vector-ref (vbus-vec b) idx))
+        (define key (cons (frame-id f) (frame-extended? f)))
+        (unless (hash-has-key? seen key)
+          (hash-set! seen key #t)
+          (set! out (cons f out))))
+      out)))
+
 (define (vbus-clear! b)
   (call-with-semaphore (vbus-sema b)
     (lambda ()
@@ -178,12 +199,25 @@
 
 ;; ---- wall-clock face ----------------------------------------------------------
 
+;; Thread lifecycle across API requests: every start creates a dedicated
+;; custodian and raises its threads under it; vbus-stop! shuts the
+;; custodian down. kill-thread demands the CALLER's custodian solely
+;; manage the thread — a later glaze request (each handler runs under its
+;; own custodian) cannot satisfy that, so a re-connect over the real
+;; bridge raised and leaked the previous generators pushing into the
+;; ring forever (the three-view acceptance run caught it; in-process
+;; tests share one custodian and could not). custodian-shutdown-all
+;; terminates from any context.
+;;
 ;; Register an externally-managed source thread (a transport reader, e.g.
-;; the SocketCAN loop): vbus-stop! reaps it exactly like the built-in
-;; generators, and vbus-running? reports the bus as live while it runs.
-(define (vbus-register-thread! b thd)
+;; the SocketCAN loop) together with the custodian that owns it: vbus-stop!
+;; reaps it exactly like the built-in generators, and vbus-running? reports
+;; the bus as live while it runs.
+(define (vbus-register-thread! b thd [cust #f])
   (call-with-semaphore (vbus-sema b)
-    (lambda () (set-vbus-threads! b (cons thd (vbus-threads b))))))
+    (lambda ()
+      (set-vbus-threads! b (cons thd (vbus-threads b)))
+      (when cust (set-vbus-custs! b (cons cust (vbus-custs b)))))))
 
 ;; One thread per spec; the first tick lands one period after start.
 ;; Restartable: vbus-start! stops any running generators first.
@@ -192,20 +226,24 @@
   (define started (current-inexact-milliseconds))
   (call-with-semaphore (vbus-sema b)
     (lambda () (set-vbus-started-at! b started)))
+  (define cust (make-custodian))
   (define threads
-    (for/list ([s (in-list (schedule-specs schedule))])
-      (thread
-       (lambda ()
-         (let loop ([k 1])
-           (define due (+ started (* k (spec-period-ms s))))
-           (define now (current-inexact-milliseconds))
-           (when (< now due) (sleep (/ (- due now) 1000.0)))
-           (vbus-push! b (spec-id s) (spec-payload s k)
-                       #:extended? (spec-extended? s)
-                       #:ts (- (current-inexact-milliseconds) started))
-           (loop (add1 k)))))))
+    (parameterize ([current-custodian cust])
+      (for/list ([s (in-list (schedule-specs schedule))])
+        (thread
+         (lambda ()
+           (let loop ([k 1])
+             (define due (+ started (* k (spec-period-ms s))))
+             (define now (current-inexact-milliseconds))
+             (when (< now due) (sleep (/ (- due now) 1000.0)))
+             (vbus-push! b (spec-id s) (spec-payload s k)
+                         #:extended? (spec-extended? s)
+                         #:ts (- (current-inexact-milliseconds) started))
+             (loop (add1 k))))))))
   (call-with-semaphore (vbus-sema b)
-    (lambda () (set-vbus-threads! b threads)))
+    (lambda ()
+      (set-vbus-threads! b threads)
+      (set-vbus-custs! b (list cust))))
   threads)
 
 ;; Replay wall face: one thread walking a recorded frame sequence,
@@ -215,30 +253,36 @@
 ;; the generators: restartable, and vbus-stop! reaps the thread.
 (define (vbus-play-start! b frames)
   (vbus-stop! b)
+  (define cust (make-custodian))
   (define threads
     (if (null? frames)
         '()
         (let ([base (frame-ts (first frames))])
-          (list
-           (thread
-            (lambda ()
-              (define started (current-inexact-milliseconds))
-              (for ([f (in-list frames)])
-                (define due (+ started (- (frame-ts f) base)))
-                (define now (current-inexact-milliseconds))
-                (when (< now due) (sleep (/ (- due now) 1000.0)))
-                (vbus-push! b (frame-id f) (frame-data f)
-                            #:extended? (frame-extended? f)
-                            #:ts (frame-ts f)))))))))
+          (parameterize ([current-custodian cust])
+            (list
+             (thread
+              (lambda ()
+                (define started (current-inexact-milliseconds))
+                (for ([f (in-list frames)])
+                  (define due (+ started (- (frame-ts f) base)))
+                  (define now (current-inexact-milliseconds))
+                  (when (< now due) (sleep (/ (- due now) 1000.0)))
+                  (vbus-push! b (frame-id f) (frame-data f)
+                              #:extended? (frame-extended? f)
+                              #:ts (frame-ts f))))))))))
   (call-with-semaphore (vbus-sema b)
-    (lambda () (set-vbus-threads! b threads)))
+    (lambda ()
+      (set-vbus-threads! b threads)
+      (set-vbus-custs! b (if (null? threads) '() (list cust)))))
   threads)
 
 (define (vbus-stop! b)
   (call-with-semaphore (vbus-sema b)
     (lambda ()
-      (for ([t (in-list (vbus-threads b))]) (kill-thread t))
-      (set-vbus-threads! b '()))))
+      (define custs (vbus-custs b))
+      (set-vbus-threads! b '())
+      (set-vbus-custs! b '())
+      (for ([c (in-list custs)]) (custodian-shutdown-all c)))))
 
 (define (vbus-running? b)
   (call-with-semaphore (vbus-sema b)

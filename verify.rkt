@@ -38,6 +38,11 @@
 (define (with-connect-query url)
   (string-append url (if (regexp-match? #rx"\\?" url) "&" "?") "connect=1"))
 
+;; The same bootstrap contract for the views: connect AND switch, so the
+;; Signals/Adapters screens are acceptance-drivable without a click.
+(define (with-view-query url view)
+  (string-append (with-connect-query url) "&view=" view))
+
 (define-values (_kind stop)
   (run-app #:public-dir public
            #:api api
@@ -83,12 +88,40 @@
                (printf "[verify] engine stats = ~a\n"
                        (format "~a" stats)))
 
+             ;; Gate 4: the Signals and Adapters screens render their
+             ;; live data over the same session. Same bootstrap contract,
+             ;; extended: each navigation connects AND switches the view;
+             ;; the captures are the visual evidence (chart with picker
+             ;; options, adapters rows with the connected state).
+             (define (shot-ok? path)
+               (and path (file-exists? path) (> (file-size path) 0)))
+
+             (define signals-shot #f)
+             (define adapters-shot #f)
+             (when connected?
+               (webview-navigate wv (with-view-query url "signals"))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               ;; A few sampler windows: the chart's point ring fills and
+               ;; the live-values table shows decoded signals.
+               (sleep 2.5)
+               (set! signals-shot (webview-capture! wv))
+               (when signals-shot
+                 (printf "[verify] signals screenshot = ~a\n" signals-shot))
+
+               (webview-navigate wv (with-view-query url "adapters"))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (sleep 1.0)
+               (set! adapters-shot (webview-capture! wv))
+               (when adapters-shot
+                 (printf "[verify] adapters screenshot = ~a\n" adapters-shot)))
+
              (set! verdicts
                    (list (cons 'page-loaded loaded?)
                          (cons 'url boot-url-ok?)
                          (cons 'first-run-connected connected?)
-                         (cons 'capture (and shot (file-exists? shot)
-                                              (> (file-size shot) 0)))))
+                         (cons 'capture (shot-ok? shot))
+                         (cons 'signals-capture (shot-ok? signals-shot))
+                         (cons 'adapters-capture (shot-ok? adapters-shot))))
              (webview-close wv))))
 
 (void (stop))

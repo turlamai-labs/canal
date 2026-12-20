@@ -146,26 +146,32 @@
   (define fd (socketcan-open! ifname))
   (define started (current-inexact-milliseconds))
   (define buf (make-bytes CAN-FRAME-SIZE))
+  ;; The reader lives under its own custodian, registered with the bus:
+  ;; vbus-stop! shuts it down from any request context (kill-thread
+  ;; across glaze handler custodians is refused — the same lifecycle
+  ;; contract as the built-in generators).
+  (define cust (make-custodian))
   (define thd
-    (thread
-     (lambda ()
-       (let loop ()
-         (define n (libc-read fd buf CAN-FRAME-SIZE))
-         (cond
-           [(positive? n)
-            (define-values (id extended? dlc data) (parse-can-frame buf))
-            (vbus-push! bus id data
-                        #:extended? extended?
-                        #:ts (- (current-inexact-milliseconds) started))
-            (loop)]
-           [(eqv? n -1)
-            ;; EAGAIN: no frame waiting — poll cadence keeps the thread
-            ;; reapable; anything else is a closed socket, fall through.
-            (when (= (saved-errno) EAGAIN)
-              (sleep 0.01)
-              (loop))])
-         (socketcan-close! fd)))))
-  (vbus-register-thread! bus thd)
+    (parameterize ([current-custodian cust])
+      (thread
+       (lambda ()
+         (let loop ()
+           (define n (libc-read fd buf CAN-FRAME-SIZE))
+           (cond
+             [(positive? n)
+              (define-values (id extended? dlc data) (parse-can-frame buf))
+              (vbus-push! bus id data
+                          #:extended? extended?
+                          #:ts (- (current-inexact-milliseconds) started))
+              (loop)]
+             [(eqv? n -1)
+              ;; EAGAIN: no frame waiting — poll cadence keeps the thread
+              ;; reapable; anything else is a closed socket, fall through.
+              (when (= (saved-errno) EAGAIN)
+                (sleep 0.01)
+                (loop))])
+           (socketcan-close! fd))))))
+  (vbus-register-thread! bus thd cust)
   thd)
 
 ;; ---- write path (P2 stimulus seed; tests use it to inject frames) ----------

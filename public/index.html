@@ -6,13 +6,17 @@
 <title>Canal</title>
 <link rel="stylesheet" href="shared.css">
 <style>
-  /* Page-local: the trace canvas fills the remaining height. */
+  /* Page-local: one window, three views over one shared session. A view
+     owns the remaining height; [hidden] must win over display:flex. */
+  .view { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 12px; }
+  .view[hidden] { display: none; }
   .trace-panel { flex: 1; display: flex; flex-direction: column; min-height: 240px; }
   .trace-scroll { flex: 1; overflow: auto; min-height: 0; border-radius: 0 0 12px 12px; }
   .detail-panel { flex: none; }
-  /* Disabled nav: the screens land with their slices; honest reporting,
-     never dead links (adapters-view philosophy). */
-  .sidebar a.planned { opacity: 0.45; cursor: default; }
+  .sig-chart-panel { flex: 1; display: flex; flex-direction: column; min-height: 220px; }
+  .sig-chart-body { flex: 1; display: flex; flex-direction: column; }
+  .sig-scroll { flex: 1; overflow: auto; max-height: 240px; border-radius: 0 0 12px 12px; }
+  .panel-head select { min-width: 240px; }
 </style>
 </head>
 <body>
@@ -29,8 +33,8 @@
 <div class="layout">
   <nav class="sidebar">
     <a href="#" id="navTrace" aria-current="page">Trace</a>
-    <a href="#" class="planned" id="navSignals" title="planned slice" tabindex="-1">Signals</a>
-    <a href="#" class="planned" id="navAdapters" title="planned slice" tabindex="-1">Adapters</a>
+    <a href="#" id="navSignals">Signals</a>
+    <a href="#" id="navAdapters">Adapters</a>
   </nav>
 
   <main class="main">
@@ -57,39 +61,102 @@
       <span><span id="lblRing">ring</span> <b class="metric" id="mRing">0/8192</b></span>
     </div>
 
-    <section class="panel trace-panel" aria-label="Trace stream">
-      <div class="panel-head">
-        <span id="traceHead">Trace — virtual bus</span>
-        <span style="flex:1"></span>
-        <span style="font-weight:400;color:var(--muted)" id="poolNote"></span>
-      </div>
-      <div class="trace-scroll">
-        <table class="trace">
-          <thead>
-            <tr>
-              <th class="c-ts">Time ms</th>
-              <th class="c-id">ID</th>
-              <th class="c-name">Name</th>
-              <th class="c-dlc">DLC</th>
-              <th class="c-data">Data</th>
-            </tr>
-          </thead>
-          <tbody id="traceBody"></tbody>
-        </table>
-      </div>
-    </section>
+    <!-- Trace view: the measured pipeline over the ring. -->
+    <div class="view" id="viewTrace">
+      <section class="panel trace-panel" aria-label="Trace stream">
+        <div class="panel-head">
+          <span id="traceHead">Trace — virtual bus</span>
+          <span style="flex:1"></span>
+          <span style="font-weight:400;color:var(--muted)" id="poolNote"></span>
+        </div>
+        <div class="trace-scroll">
+          <table class="trace">
+            <thead>
+              <tr>
+                <th class="c-ts">Time ms</th>
+                <th class="c-id">ID</th>
+                <th class="c-name">Name</th>
+                <th class="c-dlc">DLC</th>
+                <th class="c-data">Data</th>
+              </tr>
+            </thead>
+            <tbody id="traceBody"></tbody>
+          </table>
+        </div>
+      </section>
 
-    <!-- Subordinate panel: appears with the task (row selection). -->
-    <section class="panel detail-panel" id="detailPanel" hidden>
-      <div class="panel-head">
-        <span id="detailTitle">Frame</span>
-        <span style="flex:1"></span>
-        <button class="quiet" id="detailClose" aria-label="Close detail">Close</button>
-      </div>
-      <div class="panel-body">
-        <div class="detail-grid" id="detailGrid"></div>
-      </div>
-    </section>
+      <!-- Subordinate panel: appears with the task (row selection). -->
+      <section class="panel detail-panel" id="detailPanel" hidden>
+        <div class="panel-head">
+          <span id="detailTitle">Frame</span>
+          <span style="flex:1"></span>
+          <button class="quiet" id="detailClose" aria-label="Close detail">Close</button>
+        </div>
+        <div class="panel-body">
+          <div class="detail-grid" id="detailGrid"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Signals view: live decode without a cursor — the engine keeps the
+         newest retained frame per message (api/signals/live); the view
+         samples at its own cadence and the chart keeps a fixed-width ring
+         of points (prototype pattern: the line moves because the data
+         moves, nothing else animates). -->
+    <div class="view" id="viewSignals" hidden>
+      <section class="panel sig-chart-panel" aria-label="Signal chart">
+        <div class="panel-head">
+          <select id="sigPick" aria-label="Signal"></select>
+          <span style="flex:1"></span>
+          <span style="font-weight:400;color:var(--muted)" id="sigMeta"></span>
+        </div>
+        <div class="panel-body sig-chart-body">
+          <div class="chart-head">
+            <span id="sigName">—</span>
+            <span class="value" id="sigValue">—</span>
+          </div>
+          <canvas class="chart" id="sigChart"></canvas>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Live values">
+        <div class="panel-head"><span id="sigHead">Live values</span></div>
+        <div class="sig-scroll">
+          <table class="trace">
+            <thead>
+              <tr>
+                <th class="c-id">ID</th>
+                <th class="c-name">Name</th>
+                <th class="c-data">Signals</th>
+              </tr>
+            </thead>
+            <tbody id="sigBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Adapters view: the honest face — every row the engine can really
+         connect, plus the rows that stay planned until measured. Actions
+         wire to the same routes the strip uses (one session, one truth). -->
+    <div class="view" id="viewAdapters" hidden>
+      <section class="panel" aria-label="Bus interfaces">
+        <div class="panel-head"><span id="adaptersHead">Bus interfaces</span></div>
+        <div class="panel-body" style="padding:0" id="ifaceRows"></div>
+      </section>
+      <section class="panel" aria-label="Database">
+        <div class="panel-head"><span id="adDbcHead">Database</span></div>
+        <div class="panel-body">
+          <div class="detail-grid" id="adDbcGrid"></div>
+        </div>
+      </section>
+      <section class="panel" aria-label="Recorder">
+        <div class="panel-head"><span id="adRecHead">Recorder</span></div>
+        <div class="panel-body">
+          <div class="detail-grid" id="adRecGrid"></div>
+        </div>
+      </section>
+    </div>
   </main>
 </div>
 

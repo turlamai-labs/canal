@@ -552,6 +552,33 @@
                                   (hash-ref meta 'frames)))]
           )))]
 
+  ;; ---- signals -------------------------------------------------------
+
+  ;; The signals face: the newest retained frame per distinct id,
+  ;; decoded against the loaded database — live values for charts and
+  ;; gauges without a cursor. Raw-only entries ride along when the id is
+  ;; unknown (normal on a real bus, same contract as decode).
+  [(POST "api/signals/live" #:returns GValue)
+   (signals-live [lang GString "en"])
+   (let ()
+     (define sess (current))
+     (define bus (session-bus sess))
+     (define db (session-dbc sess))
+     (define frames (vbus-latest bus))
+     (hasheq 'ok #t
+             'running (vbus-running? bus)
+             'signals
+             (for/list ([f (in-list frames)])
+               (define decoded
+                 (and db (session-decode db (frame-id f) (frame-extended? f)
+                                         (frame-data f))))
+               (hasheq 'id (frame-id f)
+                       'ext (frame-extended? f)
+                       'ts (frame-ts f)
+                       'name (and decoded
+                                  (symbol->string (hash-ref decoded 'message)))
+                       'signals (if decoded (hash-ref decoded 'signals) '())))))]
+
   ;; ---- encode --------------------------------------------------------
 
   ;; The other half of the DBC full chain: a signal-value map becomes a
@@ -668,6 +695,21 @@
        (check-equal? (hash-ref sc 'error-key) 'err-iface)
        (check-true (hash-ref sc 'blocked))])
     (check-equal? (hash-ref (bus-connect-iface "en" "madeup") 'error-key) 'err-iface)
+
+    ;; ---- signals face: newest value per id, decoded --------------------
+    (check-true (hash-ref (bus-connect "en") 'ok))
+    (sleep 0.30)
+    (define live (signals-live "en"))
+    (check-true (hash-ref live 'running))
+    (define sigs (hash-ref live 'signals))
+    (check-true (pair? sigs))
+    (define es
+      (findf (lambda (e) (equal? (hash-ref e 'name) "EngineState")) sigs))
+    (check-true (hash? es))
+    ;; EngineSpeed is the counter generator x 0.25 — alive and positive.
+    (check-true (positive? (hash-ref (hash-ref es 'signals) 'EngineSpeed)))
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    (check-false (hash-ref (signals-live "en") 'running))
 
     ;; ---- record -> replay roundtrip through the routes -----------------
     ;; Record with an explicit path (the agent face — no dialog), stop,

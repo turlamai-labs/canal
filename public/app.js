@@ -336,7 +336,9 @@ $('recordBtn').addEventListener('click', function () {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
 
-$('stopBtn').addEventListener('click', function () {
+// Stop the bus from any view (strip button or an adapters row): one
+// handler, one truth — the trace keeps what it holds.
+function stopBus() {
   glaze.api.busStop({ lang: lang })
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); }
@@ -346,9 +348,12 @@ $('stopBtn').addEventListener('click', function () {
       drainBacklog();
       setControls();
       if (resp && resp.ok) setStatus(resp.phrase);
+      if (currentView === 'adapters') refreshAdapters();
     })
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
-});
+}
+
+$('stopBtn').addEventListener('click', stopBus);
 
 // The engine stopped from another face (CLI, MCP): adopt the state, keep
 // the trace on screen.
@@ -420,6 +425,323 @@ function applyDbc(dbc) {
     + dbc.signals + ' sig · ' + dbc.cycleTimes + ' cyc';
 }
 
+// ---- views -----------------------------------------------------------------
+// One window, three views over one shared session. Switching never stops
+// the trace pipeline: the poll/commit loop keeps running while another
+// view is visible, so switching back shows the live stream immediately.
+var currentView = 'trace';
+var VIEWS = {
+  trace: { nav: 'navTrace', sec: 'viewTrace' },
+  signals: { nav: 'navSignals', sec: 'viewSignals' },
+  adapters: { nav: 'navAdapters', sec: 'viewAdapters' }
+};
+
+function setView(name) {
+  currentView = name;
+  Object.keys(VIEWS).forEach(function (k) {
+    var on = k === name;
+    $(VIEWS[k].nav).setAttribute('aria-current', on ? 'page' : 'false');
+    $(VIEWS[k].sec).hidden = !on;
+  });
+  if (name === 'signals') startSigLoop();
+  else stopSigLoop();
+  if (name === 'adapters') refreshAdapters();
+}
+
+Object.keys(VIEWS).forEach(function (k) {
+  $(VIEWS[k].nav).addEventListener('click', function (e) {
+    e.preventDefault();
+    setView(k);
+  });
+});
+
+// ---- signals view ---------------------------------------------------------
+// The engine holds the newest retained frame per message (api/signals/live
+// over vbus-latest — no cursor to keep); the view samples that state at
+// its own cadence. The chart is a fixed-width ring of points redrawn per
+// sample, the prototype's monitor profile: the line moves because the
+// data moves, nothing else animates.
+var SIG_POLL_MS = 100;
+var SIG_POINTS = 240;
+var sigTimer = null;
+var sigPoints = [];      // charted values, oldest dropped at SIG_POINTS
+var sigKey = null;       // "id|ext|signal" of the charted signal
+var sigRows = {};        // "id|ext" -> pooled live-values row
+var sigPickSig = '';     // option-list signature (rebuild only on change)
+
+function startSigLoop() {
+  if (sigTimer) return;
+  sigTick();
+  sigTimer = setInterval(sigTick, SIG_POLL_MS);
+}
+
+function stopSigLoop() {
+  if (sigTimer) { clearInterval(sigTimer); sigTimer = null; }
+}
+
+function fmtVal(v) {
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  return String(v);
+}
+
+function sigTick() {
+  glaze.api.signalsLive({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) return;   // the status line owns error surfacing
+      renderSignals(resp.signals || []);
+    })
+    .catch(function (e) {
+      stopSigLoop();
+      setStatus(t('err-unexpected'), String(e));
+    });
+}
+
+function renderSignals(list) {
+  renderSigTable(list);
+  // Picker options: one per decoded signal, keyed to find it again.
+  var options = [];
+  list.forEach(function (m) {
+    Object.keys(m.signals || {}).forEach(function (k) {
+      options.push({
+        key: m.id + '|' + (m.ext ? 1 : 0) + '|' + k,
+        label: (m.name || idText(m.id, m.ext)) + '.' + k
+      });
+    });
+  });
+  var pickSig = options.map(function (o) { return o.key; }).join(',');
+  if (pickSig !== sigPickSig) {
+    sigPickSig = pickSig;
+    var pick = $('sigPick');
+    pick.innerHTML = '';
+    if (!options.length) {
+      var none = document.createElement('option');
+      none.textContent = t(list.length ? 'sig-nodbc-note' : 'sig-nothing');
+      none.disabled = true;
+      pick.appendChild(none);
+    } else {
+      options.forEach(function (o) {
+        var opt = document.createElement('option');
+        opt.value = o.key;
+        opt.textContent = o.label;
+        pick.appendChild(opt);
+      });
+      // Keep a surviving selection; else chart the first option.
+      if (!options.some(function (o) { return o.key === sigKey; })) {
+        sigKey = options[0].key;
+        sigPoints = [];
+      }
+      pick.value = sigKey;
+    }
+  }
+  // Chart: one point per tick for the selected signal.
+  var found = null, wantSig = null;
+  if (sigKey) {
+    var parts = sigKey.split('|');
+    var wantId = parseInt(parts[0], 10);
+    var wantExt = parts[1] === '1';
+    wantSig = parts.slice(2).join('|');
+    list.forEach(function (m) {
+      if (m.id === wantId && (m.ext ? 1 : 0) === (wantExt ? 1 : 0)
+          && m.signals && (wantSig in m.signals)) found = m;
+    });
+  }
+  if (found) {
+    var v = found.signals[wantSig];
+    $('sigName').textContent =
+      (found.name || idText(found.id, found.ext)) + '.' + wantSig;
+    $('sigValue').textContent = fmtVal(v);
+    if (typeof v === 'number') {
+      sigPoints.push(v);
+      if (sigPoints.length > SIG_POINTS) sigPoints.shift();
+    }
+  } else {
+    $('sigName').textContent = t('sig-chart-none');
+    $('sigValue').textContent = '—';
+  }
+  drawSigChart();
+}
+
+$('sigPick').addEventListener('change', function () {
+  sigKey = this.value || null;
+  sigPoints = [];
+});
+
+// Pooled rows keyed by (id, ext): at most one row per message, values
+// rewritten in place — no DOM growth while the bus runs.
+function renderSigTable(list) {
+  var tbody = $('sigBody');
+  var seen = {};
+  list.forEach(function (m) {
+    var key = m.id + '|' + (m.ext ? 1 : 0);
+    seen[key] = true;
+    var row = sigRows[key];
+    if (!row) {
+      var tr = document.createElement('tr');
+      for (var c = 0; c < 3; c++) tr.appendChild(document.createElement('td'));
+      tbody.appendChild(tr);
+      row = sigRows[key] =
+        { tr: tr, id: tr.children[0], name: tr.children[1], sigs: tr.children[2] };
+    }
+    row.id.textContent = idText(m.id, m.ext);
+    row.name.textContent = m.name || '';
+    var parts = [];
+    Object.keys(m.signals || {}).forEach(function (k) {
+      parts.push(k + '=' + fmtVal(m.signals[k]));
+    });
+    row.sigs.textContent = parts.join('   ');
+  });
+  Object.keys(sigRows).forEach(function (k) {
+    if (!seen[k]) { sigRows[k].tr.remove(); delete sigRows[k]; }
+  });
+}
+
+// Strip chart: fixed-width ring, canvas redraw per sample, auto min/max
+// from the ring (the frame stays static; only the data moves in it).
+function drawSigChart() {
+  var c = $('sigChart');
+  var rect = c.getBoundingClientRect();
+  if (!rect.width) return;    // hidden view: nothing to size yet
+  var dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(rect.width * dpr)) c.width = Math.round(rect.width * dpr);
+  if (c.height !== Math.round(rect.height * dpr)) c.height = Math.round(rect.height * dpr);
+  var ctx = c.getContext('2d');
+  var w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  var style = getComputedStyle(document.documentElement);
+  ctx.strokeStyle = style.getPropertyValue('--border').trim() || '#454545';
+  ctx.lineWidth = 1 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(0, h - 1 * dpr); ctx.lineTo(w, h - 1 * dpr);
+  ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+  ctx.stroke();
+  if (sigPoints.length < 2) return;
+  var max = Math.max.apply(null, sigPoints);
+  var min = Math.min.apply(null, sigPoints);
+  if (max === min) max = min + 1;
+  ctx.strokeStyle = style.getPropertyValue('--accent').trim() || '#5fa8d3';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.beginPath();
+  for (var i = 0; i < sigPoints.length; i++) {
+    var x = (i / (SIG_POINTS - 1)) * w;
+    var y = h - ((sigPoints[i] - min) / (max - min)) * (h - 8 * dpr) - 4 * dpr;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+// ---- adapters view --------------------------------------------------------
+// The honest face: every engine-listed row is real and actionable, the
+// vendor rows stay planned until hardware-in-loop measurement. Connect
+// adopts the same session the strip owns — one bus, one truth.
+function gridKv(grid, k, v) {
+  var kv = document.createElement('div');
+  kv.className = 'kv';
+  var ke = document.createElement('div'); ke.className = 'k'; ke.textContent = k;
+  var ve = document.createElement('div'); ve.className = 'v'; ve.textContent = v;
+  kv.appendChild(ke); kv.appendChild(ve);
+  grid.appendChild(kv);
+}
+
+function ifaceRow(row) {
+  var div = document.createElement('div');
+  div.className = 'adapter-row';
+  var meta = document.createElement('div');
+  meta.className = 'meta';
+  var name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = row.label;
+  var desc = document.createElement('div');
+  desc.className = 'desc';
+  desc.textContent = t(row.kind === 'socketcan' ? 'ad-socketcan-desc' : 'ad-virtual-desc');
+  meta.appendChild(name); meta.appendChild(desc);
+  var state = document.createElement('span');
+  state.className = 'state' + (row.connected ? ' connected' : '');
+  state.textContent = t(row.connected ? 'st-connected' : 'st-idle');
+  var connect = document.createElement('button');
+  connect.className = 'primary';
+  connect.textContent = t('btn-connect');
+  connect.disabled = row.connected;
+  connect.addEventListener('click', function () {
+    glaze.api.busConnectIface({ lang: lang, interface: row.id })
+      .then(function (resp) {
+        if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+        adoptRunning(resp, resp.phrase);
+        refreshAdapters();
+      })
+      .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+  });
+  var stop = document.createElement('button');
+  stop.textContent = t('btn-stop');
+  stop.disabled = !row.connected;
+  stop.addEventListener('click', stopBus);
+  div.appendChild(meta); div.appendChild(state);
+  div.appendChild(connect); div.appendChild(stop);
+  return div;
+}
+
+// Vendor USB stays a promise, not a row the engine lists: macOS/Windows
+// through vendor libraries lands with the C-binding slice, and support
+// rows appear only after hardware-in-loop measurement.
+function vendorRow() {
+  var div = document.createElement('div');
+  div.className = 'adapter-row';
+  var meta = document.createElement('div');
+  meta.className = 'meta';
+  var name = document.createElement('div');
+  name.className = 'name';
+  name.textContent = t('ad-usb-name');
+  var desc = document.createElement('div');
+  desc.className = 'desc';
+  desc.textContent = t('ad-usb-desc');
+  meta.appendChild(name); meta.appendChild(desc);
+  var state = document.createElement('span');
+  state.className = 'state prototype';
+  state.textContent = t('st-planned');
+  var stub = document.createElement('button');
+  stub.disabled = true;
+  stub.textContent = t('btn-connect');
+  div.appendChild(meta); div.appendChild(state); div.appendChild(stub);
+  return div;
+}
+
+function refreshAdapters() {
+  glaze.api.busInterfaces({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) return;
+      var rows = $('ifaceRows');
+      rows.innerHTML = '';
+      (resp.interfaces || []).forEach(function (row) {
+        rows.appendChild(ifaceRow(row));
+      });
+      rows.appendChild(vendorRow());
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+  glaze.api.dbcState({ lang: lang }).then(function (dbc) {
+    var grid = $('adDbcGrid');
+    grid.innerHTML = '';
+    if (!dbc || !dbc.loaded) {
+      gridKv(grid, t('kv-file'), t('chip-nodbc'));
+      return;
+    }
+    gridKv(grid, t('kv-file'), dbc.name || '—');
+    gridKv(grid, t('kv-messages'), dbc.messages);
+    gridKv(grid, t('kv-signals'), dbc.signals);
+    gridKv(grid, t('kv-cycle'), dbc.cycleTimes);
+  }).catch(function () {});
+  glaze.api.logState({ lang: lang }).then(function (st) {
+    var grid = $('adRecGrid');
+    grid.innerHTML = '';
+    if (!st || !st.recording) {
+      gridKv(grid, '—', t('rec-idle'));
+      return;
+    }
+    gridKv(grid, t('kv-path'), st.path);
+    gridKv(grid, t('kv-frames'), st.stats.frames);
+    gridKv(grid, t('kv-gaps'), st.stats.gaps);
+    gridKv(grid, t('kv-skipped'), st.stats.skipped);
+  }).catch(function () {});
+}
+
 // ---- theme ---------------------------------------------------------------------
 (function () {
   var root = document.documentElement;
@@ -457,6 +779,16 @@ function bootConnectRequested() {
   } catch (e) { return false; }
 }
 
+// Bootstrap query for the views: `?view=trace|signals|adapters` switches
+// the workbench view at boot — the acceptance affordance for the screens
+// (same contract as ?connect=1: never require a human click).
+function bootViewRequested() {
+  try {
+    var v = new URLSearchParams(window.location.search).get('view');
+    return (v === 'trace' || v === 'signals' || v === 'adapters') ? v : null;
+  } catch (e) { return null; }
+}
+
 Promise.all([
   glaze.api.i18nStrings({ lang: lang }),
   glaze.api.appMeta({ lang: lang }),
@@ -484,7 +816,12 @@ Promise.all([
   $('lblSkipped').textContent = t('lbl-skipped');
   $('lblTrimmed').textContent = t('lbl-trimmed');
   $('lblRing').textContent = t('lbl-ring');
+  $('sigHead').textContent = t('sig-head');
+  $('adaptersHead').textContent = t('ad-iface-head');
+  $('adDbcHead').textContent = t('ad-dbc-head');
+  $('adRecHead').textContent = t('ad-rec-head');
   $('poolNote').textContent = 'row pool ' + POOL + ' · cursor poll ' + POLL_LIMIT + '/' + POLL_MS + 'ms';
+  $('sigMeta').textContent = 'point ring ' + SIG_POINTS + ' · sample ' + SIG_POLL_MS + 'ms';
   document.title = t('app-name');
   applyDbc(results[2]);
   var interfaces = results[3];
@@ -500,6 +837,8 @@ Promise.all([
     setStatus(t('status-idle'));
   }
   setControls();
+  var bootView = bootViewRequested();
+  if (bootView) setView(bootView);
   if (bootConnectRequested()) {
     $('connectBtn').click();
   }

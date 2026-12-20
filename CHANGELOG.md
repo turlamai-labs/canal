@@ -11,6 +11,28 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **Signals & Adapters screens (the three-view workbench)**: one window,
+  three views over one shared session — the trace pipeline never stops
+  while another view is visible. Signals samples a new appended route
+  `api/signals/live` (the engine keeps the newest retained frame per
+  message, `vbus-latest` — no cursor to keep) at 10 Hz into a fixed
+  240-point ring with the prototype's strip-chart draw; the live-values
+  table keeps one pooled row per message, values rewritten in place.
+  Adapters renders the engine's own interface inventory with per-row
+  connect/stop over the same routes the strip uses, plus database and
+  recorder state; the vendor USB row stays an honest `planned` pill
+  until hardware-in-loop measurement. Bootstrap query extended:
+  `?view=trace|signals|adapters`; `verify.rkt` now asserts all three
+  legs (six verdicts) on the demo and burst fixtures. The three-leg
+  acceptance run caught a real bridge-only bug: `kill-thread` across
+  glaze request custodians is refused, so a re-connect over the real
+  bridge raised and leaked the previous generators pushing forever (the
+  Stop path carried the same landmine). Threads now live under per-start
+  custodians and `vbus-stop!` shuts them down from any context, with a
+  cross-custodian regression anchor; the run also surfaced three missing
+  i18n keys showing as raw names on buttons (`btn-record`,
+  `btn-replay`, `btn-stop-record`) — fixed en+zh.
+
 - **SocketCAN leg — the Linux deep path**: raw CAN sockets through
   Racket FFI over libc (no C shim; the shim story stays reserved for
   vendor USB on macOS/Windows), classic frames hand-encoded 16 bytes

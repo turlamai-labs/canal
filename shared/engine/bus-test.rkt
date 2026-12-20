@@ -44,6 +44,21 @@
 
 (define (small-bus) (make-vbus #:capacity 4))
 
+;; ---- latest-per-id face (the signals data source) --------------------------
+
+;; Empty bus: no live values.
+(check-equal? (vbus-latest (make-vbus #:capacity 4)) '())
+
+;; Alternating ids: one entry per id, each the newest of its kind.
+(define lb (make-vbus #:capacity 16))
+(for ([i (in-range 1 7)])
+  (vbus-push! lb (if (even? i) 100 202) (bytes i 0 0 0 0 0 0 0) #:ts i))
+(check-equal? (length (vbus-latest lb)) 2)
+(check-equal? (frame-ts (findf (lambda (f) (= (frame-id f) 100)) (vbus-latest lb))) 6)
+(check-equal? (frame-ts (findf (lambda (f) (= (frame-id f) 202)) (vbus-latest lb))) 5)
+;; A scan window of 1 sees only the newest entry.
+(check-equal? (map frame-ts (vbus-latest lb 1)) '(6))
+
 ;; Empty bus: nothing to poll, cursor unchanged.
 (let-values ([(frames next skipped) (vbus-poll (small-bus) 0 100)])
   (check-equal? frames '())
@@ -143,3 +158,25 @@
 (sleep 0.15)
 (vbus-stop! b6)
 (check-false (vbus-running? b6))
+
+;; ---- cross-custodian stop (regression anchor) -----------------------------
+;; Each glaze request runs under its own custodian; kill-thread demands
+;; the CALLER's custodian solely manage the thread, so stopping a bus
+;; started in an earlier request used to raise and leak the generators
+;; pushing forever (the three-view acceptance run caught it over the
+;; real bridge). Threads live under per-start custodians and stop shuts
+;; them down — from any context, foreign included.
+(define b7 (small-bus))
+(define foreign-cust (make-custodian))
+(parameterize ([current-custodian foreign-cust])
+  (vbus-start! b7 demo))
+(sleep 0.15)
+(vbus-stop! b7)                       ; outside the owning custodian
+(check-false (vbus-running? b7))
+(let-values ([(f7 c7 _) (vbus-poll b7 0 100)])
+  (check-true (pair? f7))
+  (sleep 0.30)
+  ;; The ring is frozen after the stop: nothing new arrives.
+  (let-values ([(f8 c8 _) (vbus-poll b7 c7 100)])
+    (check-equal? f8 '())))
+(custodian-shutdown-all foreign-cust)
