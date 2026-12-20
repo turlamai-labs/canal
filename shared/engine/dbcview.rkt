@@ -17,6 +17,7 @@
          session-summary
          session-decode
          session-encode
+         session-signal-names
          session-cycle-times
          dbc-schedule)
 
@@ -107,6 +108,16 @@
      (hasheq 'message (message-name m)
              'dlc dlc
              'signals (message-decode m payload #:decode-choices? #t))]))
+
+;; Signal names of one message, as strings — the encode form's field
+;; list. Unknown ids answer '() (normal on a real bus, same contract as
+;; decode).
+(define (session-signal-names session id extended?)
+  (define m (hash-ref (dbc-session-by-id session) (cons id extended?) #f))
+  (if m
+      (for/list ([sig (in-list (message-signals m))])
+        (symbol->string (signal-name sig)))
+      '()))
 
 ;; Encode a signal-value map (symbol -> real) into a DLC-sized payload —
 ;; the other half of the DBC full chain. Unknown ids answer #f (never an

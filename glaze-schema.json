@@ -41,6 +41,14 @@
     },
     {
       "method": "POST",
+      "path": "/api/restbus/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/restbus/toggle"
+    },
+    {
+      "method": "POST",
       "path": "/api/trace/poll"
     },
     {
@@ -381,6 +389,54 @@
             "type": {
               "kind": "scalar",
               "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "restbusState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "restbusToggle",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
             }
           },
           {

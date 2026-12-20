@@ -11,6 +11,23 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **Restbus + the Simulate view (P2 simulate face)**: the generator
+  schedule as a per-message control surface. `api/restbus/state`
+  lists every scheduled message with its period, state and — with a
+  database — its signal names; `api/restbus/toggle` mutes or resumes
+  one message: on the virtual face the generators restart with the
+  survivors under a preserved clock (`vbus-start!` `#:preserve-clock?`
+  — the ring, cursor and sequence stay untouched, the trace's time
+  column stays monotone, only the muted id goes quiet); on any other
+  driving face (socketcan, replay, idle) a toggle is state for the
+  next virtual connect, and `driving` in the response says which.
+  Fresh-connect semantics reset the muted set. The Simulate view adds
+  the fourth workbench screen: restbus rows (state pill + mute/resume
+  per message) and a stimulus form — a signal map encoded through the
+  DBC (raw values or VAL_ names, chained encode→send) or a raw frame
+  straight onto the bus. Bootstrap query `?view=simulate`; verify.rkt
+  asserts all four legs on both fixtures.
+
 - **Stimulus — the P2 write path (`api/bus/send`)**: send one frame
   onto the live bus. On the virtual bus it lands in the ring — trace,
   signals and the recorder all consume it on the generators' own

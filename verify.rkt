@@ -98,6 +98,7 @@
 
              (define signals-shot #f)
              (define adapters-shot #f)
+             (define simulate-shot #f)
              (when connected?
                (webview-navigate wv (with-view-query url "signals"))
                (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
@@ -113,7 +114,16 @@
                (sleep 1.0)
                (set! adapters-shot (webview-capture! wv))
                (when adapters-shot
-                 (printf "[verify] adapters screenshot = ~a\n" adapters-shot)))
+                 (printf "[verify] adapters screenshot = ~a\n" adapters-shot))
+
+               ;; The simulate leg: the restbus rows and the stimulus
+               ;; form over the same running session.
+               (webview-navigate wv (with-view-query url "simulate"))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (sleep 1.5)
+               (set! simulate-shot (webview-capture! wv))
+               (when simulate-shot
+                 (printf "[verify] simulate screenshot = ~a\n" simulate-shot)))
 
              (set! verdicts
                    (list (cons 'page-loaded loaded?)
@@ -121,7 +131,8 @@
                          (cons 'first-run-connected connected?)
                          (cons 'capture (shot-ok? shot))
                          (cons 'signals-capture (shot-ok? signals-shot))
-                         (cons 'adapters-capture (shot-ok? adapters-shot))))
+                         (cons 'adapters-capture (shot-ok? adapters-shot))
+                         (cons 'simulate-capture (shot-ok? simulate-shot))))
              (webview-close wv))))
 
 (void (stop))

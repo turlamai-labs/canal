@@ -180,3 +180,22 @@
   (let-values ([(f8 c8 _) (vbus-poll b7 c7 100)])
     (check-equal? f8 '())))
 (custodian-shutdown-all foreign-cust)
+
+;; ---- preserve-clock restart (restbus toggle semantics) -------------------
+;; Restarting the generators while running keeps the relative clock:
+;; new frames' ts never jump backwards. Without the flag, started-at
+;; resets and the trace's time column would run backwards on a mute.
+(define b8 (small-bus))
+(vbus-start! b8 demo)
+(sleep 0.30)
+(let-values ([(f8 c8 _) (vbus-poll b8 0 100)])
+  (check-true (pair? f8))
+  (define max-ts (for/fold ([m 0]) ([f (in-list f8)])
+                   (max m (frame-ts f))))
+  (vbus-start! b8 demo #:preserve-clock? #t)
+  (sleep 0.30)
+  (let-values ([(f9 _c9 _) (vbus-poll b8 c8 100)])
+    (check-true (pair? f9))
+    (for ([f (in-list f9)])
+      (check-true (>= (frame-ts f) max-ts))))
+  (vbus-stop! b8))

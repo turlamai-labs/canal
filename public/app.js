@@ -433,7 +433,8 @@ var currentView = 'trace';
 var VIEWS = {
   trace: { nav: 'navTrace', sec: 'viewTrace' },
   signals: { nav: 'navSignals', sec: 'viewSignals' },
-  adapters: { nav: 'navAdapters', sec: 'viewAdapters' }
+  adapters: { nav: 'navAdapters', sec: 'viewAdapters' },
+  simulate: { nav: 'navSimulate', sec: 'viewSimulate' }
 };
 
 function setView(name) {
@@ -446,6 +447,7 @@ function setView(name) {
   if (name === 'signals') startSigLoop();
   else stopSigLoop();
   if (name === 'adapters') refreshAdapters();
+  if (name === 'simulate') refreshRestbus();
 }
 
 Object.keys(VIEWS).forEach(function (k) {
@@ -742,6 +744,179 @@ function refreshAdapters() {
   }).catch(function () {});
 }
 
+// ---- restbus & stimulus (the simulate view) -------------------------------
+// The P2 simulate face. Restbus: every scheduled message as a
+// mute/resume row — the engine restarts the generators with the
+// survivors under a preserved clock (ring and cursor untouched, the
+// trace keeps its context). Stimulus: a signal map encoded through
+// the DBC (VAL_ names or raw values) or a raw frame, sent through
+// the same write path the CLI-facing route owns.
+var rbRows = {};           // "id|ext" -> pooled restbus row
+var rbDriving = 'idle';    // engine's driving face, for the note
+var stimMessages = [];     // cached restbus state for the stimulus form
+
+function refreshRestbus() {
+  glaze.api.restbusState({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) return;
+      stimMessages = resp.messages || [];
+      renderRestbus(resp);
+      renderStimPicker();
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+}
+
+function renderRestbus(resp) {
+  rbDriving = resp.driving || 'idle';
+  $('simRestbusNote').textContent = (rbDriving === 'virtual')
+    ? t('rb-note-virtual')
+    : (t('rb-note-other').replace('~a', rbDriving));
+  var tbody = $('rbBody');
+  var seen = {};
+  (resp.messages || []).forEach(function (m) {
+    var key = m.id + '|' + (m.ext ? 1 : 0);
+    seen[key] = true;
+    var row = rbRows[key];
+    if (!row) {
+      var tr = document.createElement('tr');
+      for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
+      tbody.appendChild(tr);
+      var btn = document.createElement('button');
+      tr.children[4].appendChild(btn);
+      btn.addEventListener('click', makeRbToggle(m.id, m.ext));
+      row = rbRows[key] =
+        { tr: tr, id: tr.children[0], name: tr.children[1],
+          period: tr.children[2], state: tr.children[3], btn: btn,
+          mid: m.id, mext: m.ext };
+    }
+    row.id.textContent = idText(m.id, m.ext);
+    row.name.textContent = m.name || '';
+    row.period.textContent = m.periodMs + ' ms';
+    row.state.textContent = t(m.on ? 'rb-on' : 'rb-off');
+    row.state.className = m.on ? 'state connected' : 'state';
+    row.btn.textContent = t(m.on ? 'btn-mute' : 'btn-unmute');
+    row.btn.disabled = (rbDriving !== 'virtual');
+  });
+  Object.keys(rbRows).forEach(function (k) {
+    if (!seen[k]) { rbRows[k].tr.remove(); delete rbRows[k]; }
+  });
+}
+
+// The toggle handler closes over the id; the row refresh reads the
+// engine's answer (one truth), so the button never tracks local state.
+function makeRbToggle(id, ext) {
+  return function () {
+    glaze.api.restbusToggle({ id: id, ext: ext ? 1 : 0, lang: lang })
+      .then(function (resp) {
+        if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+        setStatus(resp.phrase);
+        refreshRestbus();
+      })
+      .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+  };
+}
+
+// The stimulus picker: messages the loaded database can encode. No
+// database or no decoded messages -> raw mode is the only face.
+function renderStimPicker() {
+  var pick = $('stimMsg');
+  var prev = pick.value;
+  var options = stimMessages.filter(function (m) {
+    return (m.signals || []).length;
+  });
+  pick.innerHTML = '';
+  var none = document.createElement('option');
+  none.value = '';
+  none.textContent = options.length
+    ? t('sim-pick-none')
+    : t('chip-nodbc');
+  pick.appendChild(none);
+  options.forEach(function (m) {
+    var opt = document.createElement('option');
+    opt.value = m.id + '|' + (m.ext ? 1 : 0);
+    opt.textContent = (m.name || idText(m.id, m.ext));
+    pick.appendChild(opt);
+  });
+  pick.value = (options.some(function (m) {
+    return (m.id + '|' + (m.ext ? 1 : 0)) === prev;
+  })) ? prev : '';
+  renderStimFields();
+}
+
+function renderStimFields() {
+  var key = $('stimMsg').value;
+  $('stimSend').disabled = !key;
+  var grid = $('stimSignals');
+  grid.innerHTML = '';
+  if (!key) return;
+  var m = stimMessages.filter(function (x) {
+    return (x.id + '|' + (x.ext ? 1 : 0)) === key;
+  })[0];
+  (m.signals || []).forEach(function (name) {
+    var kv = document.createElement('div');
+    kv.className = 'kv';
+    var k = document.createElement('div');
+    k.className = 'k';
+    k.textContent = name;
+    var input = document.createElement('input');
+    input.value = '0';
+    input.dataset.signal = name;
+    kv.appendChild(k);
+    kv.appendChild(input);
+    grid.appendChild(kv);
+  });
+}
+
+// Encode the signal map through the DBC, then send the payload through
+// the bus write path — the same chain an agent drives from the routes.
+$('stimSend').addEventListener('click', function () {
+  var key = $('stimMsg').value;
+  if (!key) return;
+  var parts = key.split('|');
+  var id = parseInt(parts[0], 10);
+  var ext = parts[1] === '1' ? 1 : 0;
+  var signals = {};
+  Array.prototype.forEach.call($('stimSignals').querySelectorAll('input'),
+    function (input) {
+      var v = input.value.trim();
+      // Raw number or VAL_ name — the encode face accepts both.
+      var n = Number(v);
+      signals[input.dataset.signal] = (v !== '' && !isNaN(n)) ? n : v;
+    });
+  glaze.api.traceEncode({ id: id, ext: ext, signals: signals, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      if (!resp.known) { setStatus(t('note-unknown-id')); return; }
+      return glaze.api.busSend({ id: id, ext: ext, data: resp.data, lang: lang });
+    })
+    .then(function (resp) {
+      if (!resp) return;
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+// Raw frame: id + hex payload straight onto the bus.
+$('stimRawSend').addEventListener('click', function () {
+  var rawId = $('stimRawId').value.trim().replace(/^0x/i, '');
+  var id = parseInt(rawId, 16);
+  if (isNaN(id)) { setStatus(t('err-bad-id')); return; }
+  glaze.api.busSend({
+    id: id,
+    ext: $('stimRawExt').checked ? 1 : 0,
+    data: $('stimRawData').value.trim(),
+    lang: lang
+  })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('stimMsg').addEventListener('change', renderStimFields);
+
 // ---- theme ---------------------------------------------------------------------
 (function () {
   var root = document.documentElement;
@@ -785,7 +960,8 @@ function bootConnectRequested() {
 function bootViewRequested() {
   try {
     var v = new URLSearchParams(window.location.search).get('view');
-    return (v === 'trace' || v === 'signals' || v === 'adapters') ? v : null;
+    return (v === 'trace' || v === 'signals' || v === 'adapters' || v === 'simulate')
+      ? v : null;
   } catch (e) { return null; }
 }
 
@@ -810,6 +986,16 @@ Promise.all([
   $('navTrace').textContent = t('nav-trace');
   $('navSignals').textContent = t('nav-signals');
   $('navAdapters').textContent = t('nav-adapters');
+  $('navSimulate').textContent = t('nav-simulate');
+  $('simRestbusHead').textContent = t('sim-restbus-head');
+  $('simStimHead').textContent = t('sim-stim-head');
+  $('lblPeriod').textContent = t('lbl-period');
+  $('simRawHead').textContent = t('sim-raw-head');
+  $('simExtLbl').textContent = t('sim-ext');
+  $('simSignalsNote').textContent = t('sim-signals-note');
+  $('stimSend').textContent = t('btn-send');
+  $('stimRawSend').textContent = t('btn-send');
+  $('stimRawData').placeholder = t('sim-data');
   $('lblBus').textContent = t('lbl-bus');
   $('lblRendered').textContent = t('lbl-rendered');
   $('lblCommit').textContent = t('lbl-commit');

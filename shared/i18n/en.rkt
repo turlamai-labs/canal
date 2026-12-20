@@ -33,6 +33,11 @@
    'phrase-record-stopped "Recording stopped: ~a frames, ~a gap markers, ~a frames skipped."
    'phrase-replay-started "Replaying log: ~a frames."
    'phrase-sent "Frame ~a sent (~a bytes)."
+   'phrase-restbus-toggled "Message ~a: ~a."
+   'rb-on "sending"
+   'rb-off "muted"
+   'rb-note-virtual "Muting keeps the ring and the clock; only the muted id goes quiet."
+   'rb-note-other "Restbus drives the virtual schedule — current face: ~a."
 
    ;; ---- workbench controls ----
    'btn-connect "Connect"
@@ -48,6 +53,7 @@
    'nav-trace "Trace"
    'nav-signals "Signals"
    'nav-adapters "Adapters"
+   'nav-simulate "Simulate"
    'chip-nodbc "No database loaded"
    'lbl-bus "bus"
    'lbl-rendered "rendered"
@@ -55,6 +61,19 @@
    'lbl-skipped "skipped"
    'lbl-trimmed "trimmed"
    'lbl-ring "ring"
+
+   ;; ---- simulate view ----
+   'sim-restbus-head "Restbus — scheduled messages"
+   'sim-stim-head "Stimulus — send a frame"
+   'lbl-period "period"
+   'btn-mute "Mute"
+   'btn-unmute "Resume"
+   'sim-signals-note "Raw values or VAL_ names — the encode face accepts both."
+   'sim-pick-none "Pick a message…"
+   'btn-send "Send"
+   'sim-raw-head "Raw frame"
+   'sim-data "Data (hex)"
+   'sim-ext "29-bit extended"
 
    ;; ---- signals & adapters views ----
    'sig-head "Live values"

@@ -33,6 +33,11 @@
    'phrase-record-stopped "记录已停止：~a 帧、~a 个断点标记、跳过 ~a 帧。"
    'phrase-replay-started "回放日志：~a 帧。"
    'phrase-sent "帧 ~a 已发送（~a 字节）。"
+   'phrase-restbus-toggled "报文 ~a：~a。"
+   'rb-on "发送中"
+   'rb-off "已静默"
+   'rb-note-virtual "静默保留环与时钟，仅该 id 停发。"
+   'rb-note-other "Restbus 只驱动虚拟调度——当前驱动：~a。"
 
    ;; ---- 工作台控件 ----
    'btn-connect "连接"
@@ -48,6 +53,7 @@
    'nav-trace "Trace"
    'nav-signals "Signals"
    'nav-adapters "Adapters"
+   'nav-simulate "仿真"
    'chip-nodbc "未加载数据库"
    'lbl-bus "总线"
    'lbl-rendered "已渲染"
@@ -55,6 +61,19 @@
    'lbl-skipped "跳过"
    'lbl-trimmed "裁剪"
    'lbl-ring "环形"
+
+   ;; ---- 仿真视图 ----
+   'sim-restbus-head "Restbus——调度报文"
+   'sim-stim-head "刺激——发送一帧"
+   'lbl-period "周期"
+   'btn-mute "静默"
+   'btn-unmute "恢复"
+   'sim-signals-note "原始值或 VAL_ 名——编码面两者都收。"
+   'sim-pick-none "选择报文…"
+   'btn-send "发送"
+   'sim-raw-head "原始帧"
+   'sim-data "数据（十六进制）"
+   'sim-ext "29 位扩展帧"
 
    ;; ---- Signals 与 Adapters 视图 ----
    'sig-head "实时数值"

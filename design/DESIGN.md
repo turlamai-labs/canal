@@ -192,6 +192,22 @@ the capture) with engine-side truth (printed by the script).
   `keel` package lagged the glaze dependency chain (`keel/semver`
   missing → stale compiled-cache linklet mismatch); resolved by
   `raco pkg update --auto keel` + `raco make` rebuild.
+- 2026-12-20 — the Simulate view landed as the fourth workbench
+  screen (restbus rows + stimulus form over `api/restbus` and the
+  encode→send chain). Restbus is per-message mute/resume with a
+  preserved relative clock: the ring, cursor and sequence survive the
+  restart, so muting is a live surgery on the schedule, never a
+  context reset — the honest restbus semantics (a real ECU bench also
+  silences one node without clearing the scope). The stimulus form
+  closes the P2 round-trip: decode's choice names encode back
+  (VAL_ reverse-lookup), and the form chains encode→send over the
+  same routes an agent drives. verify.rkt now carries four legs (six
+  → eight verdicts) on both fixtures; the simulate capture shows the
+  demo schedule's three rows all "sending" with mute buttons.
+  Environment note: the glaze family repo moved under us mid-session
+  twice (export variants of `select-update`) — stale compiled caches
+  surface as linklet mismatches; `raco make` on the entry points
+  resolves each time.
 - 2026-12-19 — first-verification closed on the real product surface:
   production trace view wired to the engine, measured in the real WebView
   (demo leg full fidelity, burst leg sampling honestly at the poll

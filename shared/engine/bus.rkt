@@ -222,9 +222,16 @@
 
 ;; One thread per spec; the first tick lands one period after start.
 ;; Restartable: vbus-start! stops any running generators first.
-(define (vbus-start! b schedule)
+;; #:preserve-clock? keeps the relative clock counting across a restart
+;; while the bus is already running (the restbus toggle semantics: the
+;; trace's time column stays monotone when the schedule changes).
+(define (vbus-start! b schedule #:preserve-clock? [preserve-clock? #f])
+  (define was-running (vbus-running? b))
   (vbus-stop! b)
-  (define started (current-inexact-milliseconds))
+  (define started
+    (if (and preserve-clock? was-running)
+        (vbus-started-at b)
+        (current-inexact-milliseconds)))
   (call-with-semaphore (vbus-sema b)
     (lambda () (set-vbus-started-at! b started)))
   (define cust (make-custodian))

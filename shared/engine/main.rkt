@@ -182,6 +182,30 @@
 ;; never runs the reader's close tail.
 (define socketcan-fd-box (box #f))
 
+;; What drives the live ring right now: 'virtual (generators — the
+;; restbus face applies), 'socketcan (external traffic), 'replay (log
+;; playback) or 'idle. Restbus toggles restart generators ONLY on the
+;; virtual face; anywhere else a toggle is state for the next connect.
+(define bus-mode-box (box 'idle))
+
+;; Muted scheduled messages: (cons id extended?) -> #t, equal-based
+;; (cons keys must hash by content — the P1 seed caught an eq-hash
+;; missing every lookup). Fresh-connect semantics reset the set.
+(define restbus-muted-box (box (hash)))
+
+;; The restbus schedule: the session schedule minus the muted messages.
+(define (filtered-schedule sess)
+  (define muted (unbox restbus-muted-box))
+  (define sched (session-schedule sess))
+  (if (zero? (hash-count muted))
+      sched
+      (schedule
+       (for/list ([sp (in-list (schedule-specs sched))]
+                  #:when (not (hash-ref muted
+                                         (cons (spec-id sp) (spec-extended? sp))
+                                         #f)))
+         sp))))
+
 ;; ---- schedule ----------------------------------------------------------------
 
 ;; The live schedule: DBC cycle times when the database declares them,
@@ -274,6 +298,8 @@
        (cond
          [(or (equal? interface "") (equal? interface "virtual"))
           (set-box! current-interface-box "virtual")
+          (set-box! bus-mode-box 'virtual)
+          (set-box! restbus-muted-box (hash))
           (define sched (session-schedule sess))
           (vbus-start! bus sched)
           (hasheq 'ok #t
@@ -291,6 +317,8 @@
                 (lambda (e) (raise-canal-error 'err-iface #:detail (exn-message e)))])
             (socketcan-start! bus ifname #:fd-box socketcan-fd-box))
           (set-box! current-interface-box interface)
+          (set-box! bus-mode-box 'socketcan)
+          (set-box! restbus-muted-box (hash))
           (hasheq 'ok #t
                   'running #t
                   'cleared #t
@@ -315,6 +343,8 @@
        (define bus (session-bus sess))
        (define rec-stats (stop-recorder-if-active!))
        (set-box! current-interface-box "virtual")
+       (set-box! bus-mode-box 'virtual)
+       (set-box! restbus-muted-box (hash))
        (socketcan-close-open! socketcan-fd-box)
        (vbus-clear! bus)
        (vbus-start! bus sched)
@@ -334,6 +364,7 @@
        (define bus (session-bus (current)))
        (vbus-stop! bus)
        (socketcan-close-open! socketcan-fd-box)
+       (set-box! bus-mode-box 'idle)
        (hasheq 'ok #t
                'running (vbus-running? bus)
                'phrase (s l 'phrase-stopped)
@@ -377,6 +408,74 @@
                'phrase (format (s l 'phrase-sent)
                                (format "0x~x" id)
                                (bytes-length payload)))))]
+
+  ;; ---- restbus (the P2 simulate face) ---------------------------------
+  ;; The generator schedule as a per-message control surface: every
+  ;; scheduled message with its period, state and — with a database —
+  ;; its signal names (the encode form's field list). `driving` says
+  ;; what owns the live ring right now; restbus applies to the virtual
+  ;; face, and the UI says so honestly on the others.
+  [(POST "api/restbus/state" #:returns GValue)
+   (restbus-state [lang GString "en"])
+   (let ()
+     (define sess (current))
+     (define bus (session-bus sess))
+     (define muted (unbox restbus-muted-box))
+     (define db (session-dbc sess))
+     (hasheq 'ok #t
+             'running (vbus-running? bus)
+             'driving (format "~a" (unbox bus-mode-box))
+             'dbc (and db #t)
+             'messages
+             (for/list ([sp (in-list (schedule-specs (session-schedule sess)))])
+               (hasheq 'id (spec-id sp)
+                       'ext (spec-extended? sp)
+                       'periodMs (spec-period-ms sp)
+                       'dlc (spec-dlc sp)
+                       'name (spec-name sp)
+                       'on (not (hash-ref muted
+                                           (cons (spec-id sp) (spec-extended? sp))
+                                           #f))
+                       'signals (if db
+                                    (session-signal-names db (spec-id sp)
+                                                           (spec-extended? sp))
+                                    '())))))]
+
+  ;; Mute or resume one scheduled message. On the virtual face the
+  ;; generators restart with the survivors under a preserved clock —
+  ;; the ring, cursor and sequence stay untouched, only the muted id
+  ;; goes quiet; on any other driving face (socketcan, replay, idle) it
+  ;; is state-only, applied at the next virtual connect.
+  [(POST "api/restbus/toggle" #:returns GValue)
+   (restbus-toggle [id GInt64] [ext GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (current))
+       (define bus (session-bus sess))
+       (define extended? (> ext 0))
+       (define key (cons id extended?))
+       (define muted? (hash-ref (unbox restbus-muted-box) key #f))
+       (set-box! restbus-muted-box
+                 (if muted?
+                     (hash-remove (unbox restbus-muted-box) key)
+                     (hash-set (unbox restbus-muted-box) key #t)))
+       (when (eq? (unbox bus-mode-box) 'virtual)
+         (vbus-start! bus (filtered-schedule sess) #:preserve-clock? #t))
+       (define name
+         (or (for/first ([sp (in-list (schedule-specs (session-schedule sess)))]
+                         #:when (and (= (spec-id sp) id)
+                                     (eq? (spec-extended? sp) extended?)))
+               (spec-name sp))
+             (format "0x~x" id)))
+       (hasheq 'ok #t
+               'id id 'ext extended?
+               'on muted?   ; the flipped state: was muted -> now sending
+               'driving (format "~a" (unbox bus-mode-box))
+               'running (vbus-running? bus)
+               'phrase (format (s l 'phrase-restbus-toggled)
+                               name
+                               (s l (if muted? 'rb-on 'rb-off))))))]
 
   ;; ---- trace ----------------------------------------------------------
 
@@ -584,6 +683,7 @@
               (read-log (string->path src))))
           (define bus (session-bus (current)))
           (socketcan-close-open! socketcan-fd-box)
+          (set-box! bus-mode-box 'replay)
           (vbus-clear! bus)
           (vbus-play-start! bus frames)
           (hasheq 'ok #t
@@ -875,6 +975,52 @@
     (check-equal? (hash-ref (bus-send 5 0 "010203040506070809" "en") 'error-key)
                   'err-bad-dlc)
     (check-equal? (hash-ref (bus-send 5 0 "XYZ" "en") 'error-key) 'err-bad-hex)
+
+    ;; ---- restbus: mute/resume the scheduled messages --------------------
+    ;; Muting restarts the generators with the survivors under a
+    ;; preserved clock: the ring, cursor and sequence stay untouched,
+    ;; only the muted id goes quiet while the others keep flowing.
+    (define rb-bus (session-bus (current)))
+    (vbus-stop! rb-bus)
+    (vbus-clear! rb-bus)
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (define rs0 (restbus-state "en"))
+    (check-true (hash-ref rs0 'running))
+    (check-equal? (hash-ref rs0 'driving) "virtual")
+    (check-true (andmap (lambda (m) (hash-ref m 'on)) (hash-ref rs0 'messages)))
+    (check-true (andmap (lambda (m) (pair? (hash-ref m 'signals)))
+                         (hash-ref rs0 'messages)))
+    (define-values (r0 rb-cur0 _rb0) (vbus-poll rb-bus 0 500))
+    (define rt (restbus-toggle 100 0 "en"))
+    (check-true (hash-ref rt 'ok))
+    (check-false (hash-ref rt 'on))
+    (sleep 0.35)
+    (define-values (r1 rb-cur1 _rb1) (vbus-poll rb-bus rb-cur0 500))
+    ;; id 100 is quiet; 202 still flows on the preserved clock.
+    (check-true (andmap (lambda (f) (if (= (frame-id f) 100) #f #t)) r1))
+    (check-true (pair? (filter (lambda (f) (= (frame-id f) 202)) r1)))
+    (define rs1 (restbus-state "en"))
+    (define es-row (findf (lambda (m) (= (hash-ref m 'id) 100))
+                          (hash-ref rs1 'messages)))
+    (check-false (hash-ref es-row 'on))
+    ;; Resume: id 100 returns.
+    (define rt2 (restbus-toggle 100 0 "en"))
+    (check-true (hash-ref rt2 'on))
+    (sleep 0.25)
+    (define-values (r2 rb-cur2 _rb2) (vbus-poll rb-bus rb-cur1 500))
+    (check-true (pair? (filter (lambda (f) (= (frame-id f) 100)) r2)))
+    ;; A stopped bus carries the state without restarting anything —
+    ;; through the route face, which owns the driving-mode box.
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    (define rt3 (restbus-toggle 202 0 "en"))
+    (check-true (hash-ref rt3 'ok))
+    (check-false (hash-ref rt3 'running))
+    (check-equal? (hash-ref rt3 'driving) "idle")
+    ;; Fresh connect resets the muted set.
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (define rs2 (restbus-state "en"))
+    (check-true (andmap (lambda (m) (hash-ref m 'on)) (hash-ref rs2 'messages)))
+    (vbus-stop! rb-bus)
 
     (delete-directory/files log-dir)
     ;; Reset for other tests.
