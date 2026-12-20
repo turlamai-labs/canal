@@ -166,6 +166,7 @@
   (check-equal? span 0)
   (check-equal? (hash-count rows) 0))
 ;; Mixed kinds, per-id counting: 3 of id 100, 2 of id 202, 1 FD frame.
+;; Rows key on (list ch id extended?) — the channel rides the stats.
 (define cb (make-vbus #:capacity 32))
 (for ([i (in-range 1 4)]) (vbus-push! cb 100 (bytes i) #:ts (* 10 i)))
 (for ([i (in-range 1 3)]) (vbus-push! cb 202 (bytes i) #:ts (+ 30 (* 10 i))))
@@ -173,13 +174,22 @@
 (let-values ([(rows total span) (vbus-counts cb)])
   (check-equal? total 6)
   (check-true (>= span 50))
-  (check-equal? (first (hash-ref rows (cons 100 #f))) 3)
-  (check-equal? (second (hash-ref rows (cons 100 #f)))
+  (check-equal? (first (hash-ref rows (list 0 100 #f))) 3)
+  (check-equal? (second (hash-ref rows (list 0 100 #f)))
                 (* 3 (+ 47 8)))    ; three 1-byte classic frames
-  (check-equal? (first (hash-ref rows (cons 202 #f))) 2)
-  (check-equal? (first (hash-ref rows (cons #x77 #f))) 1)
-  (check-equal? (second (hash-ref rows (cons #x77 #f)))
+  (check-equal? (first (hash-ref rows (list 0 202 #f))) 2)
+  (check-equal? (first (hash-ref rows (list 0 #x77 #f))) 1)
+  (check-equal? (second (hash-ref rows (list 0 #x77 #f)))
                 (+ 67 (* 8 20))))   ; FD 20-byte frame: 67 + 8*20
+;; Channel separation: the same id on two channels is two rows.
+(vbus-push! cb 100 (bytes 9) #:ts 70 #:ch 2)
+(let-values ([(rows total _) (vbus-counts cb)])
+  (check-equal? total 7)
+  (check-true (hash-has-key? rows (list 2 100 #f)))
+  (check-true (hash-has-key? rows (list 0 100 #f)))
+  ;; The latest face keys per channel too: both survive as distinct.
+  (define latest (vbus-latest cb))
+  (check-true (>= (length latest) 2)))
 
 ;; ---- cross-custodian stop (regression anchor) -----------------------------
 ;; Each glaze request runs under its own custodian; kill-thread demands

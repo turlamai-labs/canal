@@ -97,6 +97,7 @@
             <thead>
               <tr>
                 <th class="c-ts">Time ms</th>
+                <th class="c-ch" id="lblCh">Ch</th>
                 <th class="c-id">ID</th>
                 <th class="c-name">Name</th>
                 <th class="c-dlc">DLC</th>
@@ -122,6 +123,7 @@
           <table class="trace">
             <thead>
               <tr>
+                <th class="c-ch" id="lblChStat">Ch</th>
                 <th class="c-id">ID</th>
                 <th class="c-name">Name</th>
                 <th class="c-ts" id="lblCount">frames</th>
@@ -192,6 +194,10 @@
       <section class="panel" aria-label="Bus interfaces">
         <div class="panel-head"><span id="adaptersHead">Bus interfaces</span></div>
         <div class="panel-body" style="padding:0" id="ifaceRows"></div>
+        <div class="stim-row" style="padding:8px 12px;border-top:1px solid var(--border)">
+          <input id="multiIfaces" placeholder="virtual,vcan0,vcan1" style="width:240px">
+          <button id="multiBtn">Connect channels</button>
+        </div>
       </section>
       <section class="panel" aria-label="Database">
         <div class="panel-head"><span id="adDbcHead">Database</span></div>
@@ -240,6 +246,7 @@
         <div class="panel-body">
           <div class="stim-row">
             <select id="stimMsg" aria-label="Message"></select>
+            <input id="stimCh" placeholder="ch" style="width:44px" aria-label="Channel">
             <button class="primary" id="stimSend">Send</button>
           </div>
           <div class="detail-grid" id="stimSignals" style="margin-top:10px"></div>

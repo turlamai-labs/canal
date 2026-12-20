@@ -41,6 +41,11 @@
     (schema-of (hasheq 'interface (str-schema "Interface row id; omit for the virtual bus"))
                '()))
    (tool-def
+    "canal_connect_channels"
+    "Connect MULTIPLE channels at once: a comma list of 'virtual' and/or SocketCAN names (e.g. 'virtual,vcan0,vcan1'); channel index = list position. Mixed rigs run the generators on the first virtual channel and one socket per SocketCAN entry."
+    (schema-of (hasheq 'ifaces (str-schema "Comma-separated channel list, e.g. 'virtual,vcan0'"))
+               '("ifaces")))
+   (tool-def
     "canal_stop"
     "Stop the bus. The trace keeps what it holds." (schema-of (hasheq) '()))
    (tool-def
@@ -61,6 +66,17 @@
                        'data (str-schema "Data hex, up to 64 bytes")
                        'brs (int-schema "1 to switch to the fast data phase (default 1)")
                        'esi (int-schema "1 to set the error-state indicator"))
+               '("id" "data")))
+   (tool-def
+    "canal_send_ch"
+    "Send one frame on an explicit channel: fd=0 classic (<= 8 bytes) or fd=1 CAN FD (<= 64 bytes, brs default on). Socketcan channels write to the wire; virtual channels land in the ring tagged with ch."
+    (schema-of (hasheq 'id (int-schema "11-bit id, or 29-bit with ext=1")
+                       'ext (int-schema "1 for a 29-bit extended id")
+                       'data (str-schema "Data hex")
+                       'ch (int-schema "Channel index (default 0)")
+                       'fd (int-schema "1 = CAN FD frame (default 0)")
+                       'brs (int-schema "1 = bit-rate switch (FD only, default 1)")
+                       'esi (int-schema "1 = error-state indicator"))
                '("id" "data")))
    (tool-def
     "canal_send_seq"
@@ -172,10 +188,26 @@
   (define v (hash-ref args key #f))
   (if (string? v) v default))
 
+;; Canal route responses are jsexpr-shaped EXCEPT their symbol values
+;; (error-key, and any symbol a future route adds): JSON wants strings.
+;; One deep conversion at the protocol boundary — the routes stay as the
+;; engine answers them (one truth), the wire gets legal JSON.
+(define (json-safe v)
+  (cond
+    [(symbol? v) (symbol->string v)]
+    [(hash? v)
+     (for/hasheq ([(k val) (in-hash v)])
+       (values k (json-safe val)))]
+    [(list? v) (map json-safe v)]
+    [(pair? v) (cons (json-safe (car v)) (json-safe (cdr v)))]
+    [else v]))
+
 (define (call-tool name args)
   (case name
     [("canal_connect")
      (bus-connect-iface "en" (arg-str args 'interface "virtual"))]
+    [("canal_connect_channels")
+     (bus-connect-channels (arg-str args 'ifaces "virtual") "en")]
     [("canal_stop") (bus-stop "en")]
     [("canal_interfaces") (bus-interfaces "en")]
     [("canal_send")
@@ -184,6 +216,11 @@
     [("canal_send_fd")
      (bus-send-fd (arg-int args 'id 0) (arg-int args 'ext 0)
                   (arg-str args 'data "")
+                  (arg-int args 'brs 1) (arg-int args 'esi 0) "en")]
+    [("canal_send_ch")
+     (bus-send-ch (arg-int args 'id 0) (arg-int args 'ext 0)
+                  (arg-str args 'data "")
+                  (arg-int args 'ch 0) (arg-int args 'fd 0)
                   (arg-int args 'brs 1) (arg-int args 'esi 0) "en")]
     [("canal_send_seq")
      (bus-send-seq (hash-ref args 'entries '()) "en")]
@@ -251,7 +288,8 @@
                'result (hasheq
                         'content
                         (list (hasheq 'type "text"
-                                      'text (jsexpr->string payload))))))]
+                                      'text (jsexpr->string
+                                             (json-safe payload)))))))]
     [("ping") (hasheq 'jsonrpc "2.0" 'id id 'result (hasheq))]
     [else
      (if id
@@ -316,6 +354,30 @@
                                        'arguments (hasheq)))))
   (check-true (hash-ref stats 'ok))
   (check-true (pair? (hash-ref stats 'ids)))
+  ;; The multichannel face: two virtual channels, one send tagged onto
+  ;; channel 1 — the same engine the GUI drives, over the same routes.
+  (define mc (payload (call "tools/call"
+                            (hasheq 'name "canal_connect_channels"
+                                    'arguments (hasheq 'ifaces
+                                                       "virtual,virtual")))))
+  (check-true (hash-ref mc 'ok))
+  (check-equal? (hash-ref mc 'channels) 2)
+  (define sent-ch (payload (call "tools/call"
+                                (hasheq 'name "canal_send_ch"
+                                        'arguments (hasheq 'id #x404
+                                                           'data "AB"
+                                                           'ch 1)))))
+  (check-true (hash-ref sent-ch 'ok))
+  (check-equal? (hash-ref sent-ch 'ch) 1)
+  (define bad-ch (payload (call "tools/call"
+                               (hasheq 'name "canal_send_ch"
+                                       'arguments (hasheq 'id #x404
+                                                          'data "AB"
+                                                          'ch 9)))))
+  ;; The family contract: a bad channel answers ok=false with the
+  ;; stable key (a JSON string after the boundary), never an exception.
+  (check-false (hash-ref bad-ch 'ok))
+  (check-equal? (hash-ref bad-ch 'error-key) "err-bad-channel")
   (define stopped (payload (call "tools/call"
                                 (hasheq 'name "canal_stop"
                                         'arguments (hasheq)))))

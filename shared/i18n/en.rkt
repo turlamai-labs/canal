@@ -73,6 +73,11 @@
    'lbl-filter "filter"
    'lbl-filtered "filtered"
    'hint-filter "id / name / hex substring"
+   'lbl-ch "Ch"
+   'btn-connect-channels "Connect channels"
+   'hint-channels "virtual,vcan0,vcan1"
+   'phrase-connected-channels "Connected ~a channel(s); the ring is live."
+   'err-bad-channel "No such channel in this session (connect more, or send on a live one)."
 
    ;; ---- simulate view ----
    'sim-restbus-head "Restbus — scheduled messages"

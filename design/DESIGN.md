@@ -162,6 +162,30 @@ the capture) with engine-side truth (printed by the script).
   Browser layout, pointer use, desktop integration and owner review remain
   open. See [review steps](README.md).
 
+- 2026-12-20 — the P2.5 measurement batch landed in two waves. First
+  wave: the Statistics panel (per-message rates and an estimated load
+  over the engine's ring window, 1 Hz pooled rows) and the trace head
+  filter — a VIEW-side substring over id/name/data with a `filtered`
+  counter that reports what the eye did not see; the ring, the
+  recorder and the statistics never learn about the filter (a filter
+  that edited the record would be a lie). The MCP stdio server
+  (family FlashPilot pattern) exposes the same route procedures the
+  GUI drives — one engine, one truth; the ASC import is the read-only
+  migration face: classic lines parse, FD and unknown lines are
+  counted with a first sample, never silently dropped. Second wave
+  (multichannel, P2.5 close-out): `ch` became a first-class frame
+  field, `api/bus/connect-channels` takes a comma list where mixed
+  virtual/socketcan rigs are the point (generators on the first
+  virtual channel, one socket per socketcan entry, frames tagged at
+  birth), and the trace/stats tables grew a Ch column. Honesty
+  anchors from this batch: connect-channels validates BEFORE it tears
+  down (a bad channel list never kills a running session — the
+  module test caught the teardown-order bug); the MCP boundary needed
+  a json-safe conversion (route error-key symbols are not JSON — the
+  channel test drove the first error-key response over stdio and the
+  encoder refused it); replay now preserves frame kind/brs/ch (a
+  pre-existing gap the ch roundtrip test exposed).
+
 - 2026-12-20 — the Signals and Adapters screens landed as the third
   production view over the same session (one window, three views; the
   trace pipeline never stops while another view is visible). Signals

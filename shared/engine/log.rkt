@@ -2,15 +2,16 @@
 
 ;; Bus log: the record/replay persistence face of the trace.
 ;;
-;; Format canal.log/2 — one JSON object per line:
-;;   header   {"schema":"canal.log/2","dbc":"demo.dbc"}
+;; Format canal.log/3 — one JSON object per line:
+;;   header   {"schema":"canal.log/3","dbc":"demo.dbc"}
 ;;   frame    {"seq":1,"ts":100,"id":100,"ext":false,"dlc":8,
-;;             "data":"64000080","fd":false,"brs":false,"esi":false}
+;;             "data":"64000080","fd":false,"brs":false,"esi":false,
+;;             "ch":0}
 ;;   gap      {"gap":{"skipped":12}}      — the ring outran the recorder
 ;;   footer   {"end":{"frames":210,"gaps":1,"skipped":12}}
 ;;
-;; canal.log/1 (no fd/brs/esi keys) reads back unchanged: classic
-;; frames are the default case. The footer is an integrity claim: the
+;; canal.log/1 (no fd/brs/esi keys) and /2 (no ch key) read back
+;; unchanged: classic frames and channel 0 are the default cases. The footer is an integrity claim: the
 ;; reader cross-checks counted lines against it and raises on any
 ;; mismatch — a log that lies fails loudly, never quietly (the same
 ;; discipline as the ring). ts is the original session's virtual
@@ -36,11 +37,11 @@
          replay-events
          log-frames-count)
 
-(define log-schema "canal.log/2")
+(define log-schema "canal.log/3")
 
 ;; The reader accepts every schema it has ever emitted — a log is a
 ;; persistence artifact and outlives the writer that made it.
-(define log-schemas '("canal.log/2" "canal.log/1"))
+(define log-schemas '("canal.log/3" "canal.log/2" "canal.log/1"))
 
 ;; ---- writer -----------------------------------------------------------------
 
@@ -65,11 +66,12 @@
   (flush-output port))
 
 ;; A frame line, hand-formatted for pinned byte order (the roundtrip and
-;; CLI determinism tests depend on it). The fd/brs/esi keys ride every
-;; line in /2 — uniform bytes, classic frames carry false.
+;; CLI determinism tests depend on it). The fd/brs/esi/ch keys ride every
+;; line in /3 — uniform bytes, classic frames carry false, single-channel
+;; frames carry 0.
 (define (log-write-frame! w f)
   (define port (log-writer-port w))
-  (fprintf port "{\"seq\":~a,\"ts\":~a,\"id\":~a,\"ext\":~a,\"dlc\":~a,\"data\":\"~a\",\"fd\":~a,\"brs\":~a,\"esi\":~a}\n"
+  (fprintf port "{\"seq\":~a,\"ts\":~a,\"id\":~a,\"ext\":~a,\"dlc\":~a,\"data\":\"~a\",\"fd\":~a,\"brs\":~a,\"esi\":~a,\"ch\":~a}\n"
            (frame-seq f)
            (frame-ts f)
            (frame-id f)
@@ -78,7 +80,8 @@
            (bytes->hex (frame-data f))
            (if (eq? (frame-kind f) 'fd) "true" "false")
            (if (frame-brs f) "true" "false")
-           (if (frame-esi f) "true" "false"))
+           (if (frame-esi f) "true" "false")
+           (frame-ch f))
   (flush-output port)
   (set-log-writer-frames! w (add1 (log-writer-frames w))))
 
@@ -149,7 +152,8 @@
          [(hash-has-key? j 'seq)
           (define data (hex->bytes (hash-ref j 'data)))
           (unless data (fail (format "line ~a: data is not whole hex bytes" n)))
-          ;; /1 lines carry no fd keys — classic is the default case.
+          ;; /1 lines carry no fd keys, /2 no ch — classic and channel 0
+          ;; are the default cases.
           (set! frames
                 (cons (frame (hash-ref j 'seq)
                              (hash-ref j 'id)
@@ -159,7 +163,8 @@
                              (hash-ref j 'ts)
                              (if (hash-ref j 'fd #f) 'fd 'classic)
                              (hash-ref j 'brs #f)
-                             (hash-ref j 'esi #f))
+                             (hash-ref j 'esi #f)
+                             (hash-ref j 'ch 0))
                       frames))]
          [else (fail (format "line ~a: unrecognized record" n))])]
       [else (fail (format "line ~a: not a JSON object" n))]))

@@ -11,6 +11,31 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **多通道总线（P2.5 收官）**: 通道成为帧的一等属性——`frame` 增
+  `ch` 字段（连接表中的位置；单通道面恒 0；ASC 导入按文件原值保
+  真），贯穿环、游标、trace、统计、日志与重放。**`api/bus/connect-
+  channels`**（追加命令）：逗号分隔通道表（`virtual,vcan0,vcan1`，
+  也接受 adapters 行 id）——通道号即表位；混合清单是重点：发电机
+  群跑在第一个 virtual 通道（纯 socketcan 清单=纯听诊台，无发电
+  机），每个 socketcan 通道独立套接字与读线程，帧自诞生即带通道；
+  **先校验后拆台**——坏清单绝不杀掉运行中的会话；套接字开败关
+  闭全部半开集。**`api/bus/send-ch`**（追加命令）：带通道收发
+  （fd=0 经典 / fd=1 FD≤64B、BRS 默认开），socketcan 通道走该通
+  道自己的 fd、virtual 通道落环带 ch 标签；越界通道答稳定键
+  err-bad-channel。`api/bus/send-seq` 条目增可选 `ch`（缺省 0）。
+  SocketCAN 增 `#:ch`/fds 哈希盒/`socketcan-close-all!`。**canal.log/3**：
+  帧行加 ch 键（/1、/2 向后兼容读，缺省通道 0），重放按日志自
+  报通道数开会话并逐帧保真 ch（重放面同时补上此前的 FD kind/brs
+  保真缺口）。ASC 帧行的通道号接线入帧。UI：trace 与统计表加
+  Ch 列、过滤匹配通道号、详情面板通道行、刺激表单通道输入（经
+  典/FD 统一走 send-ch）、Adapters 面板多通道连接表单、引导
+  `?connect=1&channels=N`。MCP 增 `canal_connect_channels`/
+  `canal_send_ch`（并在协议边界加 json-safe：路由响应的符号值落
+  JSON 为字符串——此前错误键响应会令 stdio 面炸 JSON 编码）。
+  CI ubuntu 腿增建 vcan1，socketcan 测试腿双套接字入同环断言通
+  道隔离与 close-all。409 测试绿；schema 收编两追加命令、无
+  breaking；verify 四腿十一断言 demo+burst 双夹具 ALL PASS。
+
 - **测量基本功 + MCP 服务器 + ASC 导入（P2.5/P4 一次性批次）**: 让
   agent 与人共用同一引擎的批次。**统计窗口**：`vbus-counts`（bus 环上
   最新 1024 帧的 per-id 计数与位估计——47/67 起步加 8×DLC、不含填充

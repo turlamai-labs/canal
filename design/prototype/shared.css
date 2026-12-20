@@ -265,6 +265,7 @@ table.trace tbody tr:hover { background: var(--surface-2); }
 table.trace tr.selected { background: var(--bg-selected); }
 
 /* Column roles: fixed widths keep refresh from reflowing (监控档). */
+td.c-ch, th.c-ch       { width: 36px; }
 td.c-ts, th.c-ts       { width: 96px; }
 td.c-id, th.c-id       { width: 64px; }
 td.c-name, th.c-name   { width: 128px; font-family: system-ui, sans-serif; }

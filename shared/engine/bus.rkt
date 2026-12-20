@@ -123,7 +123,8 @@
 ;; Push one frame; returns its seq. When the ring is full the oldest
 ;; retained frame is sacrificed and counted.
 (define (vbus-push! b id data #:extended? [extended? #f] #:ts [ts 0.0]
-                    #:kind [kind 'classic] #:brs [brs #f] #:esi [esi #f])
+                    #:kind [kind 'classic] #:brs [brs #f] #:esi [esi #f]
+                    #:ch [ch 0])
   (call-with-semaphore (vbus-sema b)
     (lambda ()
       (define seq (vbus-next-seq b))
@@ -134,7 +135,7 @@
       (define idx (modulo (+ (vbus-head b) (vbus-count b)) (vbus-cap b)))
       (vector-set! (vbus-vec b) idx
                    (frame seq id extended? (bytes-length data) data ts
-                          kind brs esi))
+                          kind brs esi ch))
       (set-vbus-count! b (add1 (vbus-count b)))
       (set-vbus-next-seq! b (add1 seq))
       seq)))
@@ -162,10 +163,10 @@
 
 ;; Reset the ring and the sequence (the UI resets its cursor with the
 ;; trace/clear route in the same breath).
-;; The newest retained frame per distinct (id, extended?) within the
-;; last `scan` entries — the signals face reads the live value of every
-;; message without a cursor. Scanning stops early once every distinct
-;; id in the window has been seen.
+;; The newest retained frame per distinct (ch, id, extended?) within
+;; the last `scan` entries — the signals face reads the live value of
+;; every message without a cursor. Scanning stops early once every
+;; distinct id in the window has been seen.
 (define (vbus-latest b [scan 512])
   (call-with-semaphore (vbus-sema b)
     (lambda ()
@@ -176,7 +177,7 @@
       (for ([i (in-range 0 n)])
         (define idx (modulo (+ (vbus-head b) (- count 1 i)) (vbus-cap b)))
         (define f (vector-ref (vbus-vec b) idx))
-        (define key (cons (frame-id f) (frame-extended? f)))
+        (define key (list (frame-ch f) (frame-id f) (frame-extended? f)))
         (unless (hash-has-key? seen key)
           (hash-set! seen key #t)
           (set! out (cons f out))))
@@ -201,12 +202,12 @@
               'oldestSeq (vbus-oldest-seq b)
               'nextSeq (vbus-next-seq b)))))
 
-;; Per-id statistics over the newest `scan` retained entries — the
-;; statistics face. Returns (values rows total span-ms): rows is an
-;; equal-hash of (cons id extended?) -> (list count bits) where bits is
-;; the estimated on-wire size (classic ~47 overhead bits + 8 per data
-;; byte; FD ~67 + 8 — estimates, the caller says so); total is the
-;; frames scanned; span-ms is the covered ts distance (the rate and
+;; Per-(channel, id) statistics over the newest `scan` retained entries
+;; — the statistics face. Returns (values rows total span-ms): rows is
+;; an equal-hash of (list ch id extended?) -> (list count bits) where
+;; bits is the estimated on-wire size (classic ~47 overhead bits + 8
+;; per data byte; FD ~67 + 8 — estimates, the caller says so); total is
+;; the frames scanned; span-ms is the covered ts distance (the rate and
 ;; load denominators).
 (define (vbus-counts b [scan 1024])
   (call-with-semaphore (vbus-sema b)
@@ -219,7 +220,7 @@
       (for ([i (in-range 0 n)])
         (define idx (modulo (+ (vbus-head b) (- count 1 i)) (vbus-cap b)))
         (define f (vector-ref (vbus-vec b) idx))
-        (define key (cons (frame-id f) (frame-extended? f)))
+        (define key (list (frame-ch f) (frame-id f) (frame-extended? f)))
         (define bits
          (+ (if (eq? (frame-kind f) 'fd) 67 47) (* 8 (frame-dlc f))))
         (define row (hash-ref rows key (list 0 0)))
@@ -265,8 +266,11 @@
 ;; (spec k -> bytes) is consulted live on every tick, so shaping state
 ;; changes take effect without restarting anything (the restbus
 ;; waveform face). #f answers fall back to spec-payload.
+;; #:ch is the channel every generated frame is tagged with (the
+;; multichannel connect face runs the schedule on the first virtual
+;; channel; 0 is the single-channel default).
 (define (vbus-start! b schedule #:preserve-clock? [preserve-clock? #f]
-                     #:payload-hook [hook #f])
+                     #:payload-hook [hook #f] #:ch [ch 0])
   (define was-running (vbus-running? b))
   (vbus-stop! b)
   (define started
@@ -289,7 +293,8 @@
              (when (< now due) (sleep (/ (- due now) 1000.0)))
              (vbus-push! b (spec-id s) (payload-for s k)
                          #:extended? (spec-extended? s)
-                         #:ts (- (current-inexact-milliseconds) started))
+                         #:ts (- (current-inexact-milliseconds) started)
+                         #:ch ch)
              (loop (add1 k))))))))
   (call-with-semaphore (vbus-sema b)
     (lambda ()
@@ -320,7 +325,11 @@
                   (when (< now due) (sleep (/ (- due now) 1000.0)))
                   (vbus-push! b (frame-id f) (frame-data f)
                               #:extended? (frame-extended? f)
-                              #:ts (frame-ts f))))))))))
+                              #:ts (frame-ts f)
+                              #:kind (frame-kind f)
+                              #:brs (frame-brs f)
+                              #:esi (frame-esi f)
+                              #:ch (frame-ch f))))))))))
   (call-with-semaphore (vbus-sema b)
     (lambda ()
       (set-vbus-threads! b threads)

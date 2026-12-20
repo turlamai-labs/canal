@@ -367,5 +367,7 @@
   (check-equal? (hash-ref asc-j 'count) 2)
   (define asc-f1 (first (hash-ref asc-j 'frames)))
   (check-equal? (hash-ref asc-f1 'id) #x100)
+  ;; The ASC channel number rides through as given (files number from 1).
+  (check-equal? (hash-ref asc-f1 'ch) 1)
   (check-equal? (hash-ref (hash-ref asc-j 'log) 'skipped) 1)
   (delete-directory/files tmp-dir))

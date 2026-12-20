@@ -22,6 +22,7 @@
          racket/list
          racket/path
          racket/runtime-path
+         racket/string
          racket/symbol
          "../i18n/en.rkt"
          (prefix-in zh: "../i18n/zh.rkt")
@@ -43,10 +44,12 @@
          ;; route procedures — the MCP server drives the same faces the GUI
          ;; drives (one engine, one truth; agents never get a parallel API)
          bus-connect-iface
+         bus-connect-channels
          bus-stop
          bus-interfaces
          bus-send
          bus-send-fd
+         bus-send-ch
          bus-send-seq
          seq-stop
          trace-poll
@@ -205,7 +208,9 @@
 ;; shares the reader's socket). #f on virtual or when stopped: every
 ;; stop/connect face closes it explicitly — custodian termination
 ;; never runs the reader's close tail.
-(define socketcan-fd-box (box #f))
+(define socketcan-fds-box (box (hash)))
+(define channels-box (box 1))
+(define generator-ch-box (box 0))
 
 ;; What drives the live ring right now: 'virtual (generators — the
 ;; restbus face applies), 'socketcan (external traffic), 'replay (log
@@ -344,6 +349,7 @@
                'label label
                'connected (and running (equal? id current-iface) #t)))
      (hasheq 'ok #t
+            'channels (unbox channels-box)
             'interfaces
             (cons (row "virtual" "virtual" (s l 'bus-virtual-label))
                   (for/list ([ifname (in-list (can-interfaces))])
@@ -372,7 +378,7 @@
        ;; sequence (the response says whether that happened).
        (define rec-stats (stop-recorder-if-active!))
        (vbus-stop! bus)
-       (socketcan-close-open! socketcan-fd-box)
+       (socketcan-close-all! socketcan-fds-box)
        (vbus-clear! bus)
        (cond
          [(or (equal? interface "") (equal? interface "virtual"))
@@ -380,6 +386,8 @@
           (set-box! bus-mode-box 'virtual)
           (set-box! restbus-muted-box (hash))
           (set-box! restbus-shape-box (hash))
+          (set-box! channels-box 1)
+          (set-box! generator-ch-box 0)
           (define sched (session-schedule sess))
           (vbus-start! bus sched #:payload-hook restbus-payload-hook)
           (hasheq 'ok #t
@@ -395,7 +403,9 @@
           (with-handlers
               ([exn:fail?
                 (lambda (e) (raise-canal-error 'err-iface #:detail (exn-message e)))])
-            (socketcan-start! bus ifname #:fd-box socketcan-fd-box))
+            (socketcan-start! bus ifname #:ch 0 #:fds-box socketcan-fds-box))
+          (set-box! channels-box 1)
+          (set-box! generator-ch-box 0)
           (set-box! current-interface-box interface)
           (set-box! bus-mode-box 'socketcan)
           (set-box! restbus-muted-box (hash))
@@ -412,6 +422,90 @@
                                   #:detail (format "unknown interface: ~a"
                                                    interface))])))]
 
+  ;; Connect MULTIPLE channels at once (the P2.5 multichannel face).
+  ;; `ifaces` is a comma-separated list; each entry is "virtual" or a
+  ;; SocketCAN interface name (adapters row ids with their "socketcan:"
+  ;; prefix are accepted too). Channel index = position in the list.
+  ;; Mixed lists are the point: "virtual,vcan0" is a gateway test rig
+  ;; -- the generators run on the first VIRTUAL channel (a list with no
+  ;; virtual entry runs no generators at all: a pure listen rig), every
+  ;; socketcan entry gets its own socket and reader, and frames in the
+  ;; ring carry their channel from birth.
+  [(POST "api/bus/connect-channels" #:returns GValue)
+   (bus-connect-channels [ifaces GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (current))
+       (define bus (session-bus sess))
+       ;; Validate FIRST, tear down second: a bad channel list must
+       ;; never kill a running session (input errors are free; teardown
+       ;; is not). Socket-open failures after this point leave the old
+       ;; session stopped — the same semantics as the single connect.
+       (define tokens
+         (filter (lambda (t) (non-empty-string? t))
+                 (map string-trim (string-split ifaces ","))))
+       (unless (pair? tokens)
+         (raise-canal-error 'err-iface #:detail "empty channel list"))
+       (define specs
+         (for/list ([t (in-list tokens)])
+           (cond
+             [(equal? t "virtual") (hasheq 'kind "virtual" 'name "virtual")]
+             [(regexp-match? #rx"^socketcan:" t)
+              (hasheq 'kind "socketcan" 'name (substring t 10))]
+             [else (hasheq 'kind "socketcan" 'name t)])))
+       (define rec-stats (stop-recorder-if-active!))
+       (vbus-stop! bus)
+       (socketcan-close-all! socketcan-fds-box)
+       (vbus-clear! bus)
+       ;; Open every socketcan entry; a failure closes the whole
+       ;; partial set (no half-open state, same as the single face).
+       (for ([sp (in-list specs)] [i (in-naturals)])
+         (when (equal? (hash-ref sp 'kind) "socketcan")
+           (with-handlers
+               ([exn:fail?
+                 (lambda (e)
+                   (socketcan-close-all! socketcan-fds-box)
+                   (raise-canal-error
+                    'err-iface #:detail (format "channel ~a (~a): ~a"
+                                                i (hash-ref sp 'name)
+                                                (exn-message e))))])
+             (socketcan-start! bus (hash-ref sp 'name) #:ch i
+                               #:fds-box socketcan-fds-box))))
+       (define generator-ch
+         (for/first ([sp (in-list specs)] [i (in-naturals)]
+                     #:when (equal? (hash-ref sp 'kind) "virtual"))
+           i))
+       (when (exact-nonnegative-integer? generator-ch)
+         (set-box! generator-ch-box generator-ch)
+         (vbus-start! bus (session-schedule sess)
+                      #:ch generator-ch
+                      #:payload-hook restbus-payload-hook))
+       (set-box! channels-box (length specs))
+       (set-box! current-interface-box
+                 (string-join (for/list ([sp (in-list specs)])
+                                (hash-ref sp 'name)) ","))
+       (set-box! bus-mode-box
+                 (if (exact-nonnegative-integer? generator-ch)
+                     'virtual 'socketcan))
+       (set-box! restbus-muted-box (hash))
+       (set-box! restbus-shape-box (hash))
+       (hasheq 'ok #t
+               'running (vbus-running? bus)
+               'cleared #t
+               'recording-stopped (and rec-stats #t)
+               'channels (length specs)
+               'channelList
+               (for/list ([sp (in-list specs)] [i (in-naturals)])
+                 (hasheq 'index i
+                         'kind (hash-ref sp 'kind)
+                         'interface (hash-ref sp 'name)))
+               'generatorCh (and generator-ch #t)
+               'schedule (schedule-describe (session-schedule sess))
+               'phrase (format (s l 'phrase-connected-channels)
+                               (length specs))
+               'stats (vbus-stats bus))))]
+
   ;; The original virtual connect — unchanged signature (GLZ1 freezes it;
   ;; the bootstrap query and every existing caller keep this face).
   [(POST "api/bus/connect" #:returns GValue)
@@ -427,7 +521,9 @@
        (set-box! bus-mode-box 'virtual)
        (set-box! restbus-muted-box (hash))
        (set-box! restbus-shape-box (hash))
-       (socketcan-close-open! socketcan-fd-box)
+       (set-box! channels-box 1)
+       (set-box! generator-ch-box 0)
+       (socketcan-close-all! socketcan-fds-box)
        (vbus-clear! bus)
        (vbus-start! bus sched #:payload-hook restbus-payload-hook)
        (hasheq 'ok #t
@@ -445,7 +541,8 @@
        (define l (norm-lang lang))
        (define bus (session-bus (current)))
        (vbus-stop! bus)
-       (socketcan-close-open! socketcan-fd-box)
+       (socketcan-close-all! socketcan-fds-box)
+       (set-box! channels-box 0)
        (set-box! bus-mode-box 'idle)
        (hasheq 'ok #t
                'running (vbus-running? bus)
@@ -474,14 +571,15 @@
        (unless payload (raise-canal-error 'err-bad-hex))
        (when (> (bytes-length payload) 8)
          (raise-canal-error 'err-bad-dlc))
+       (define fd0 (hash-ref (unbox socketcan-fds-box) 0 #f))
        (cond
-         [(and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
-               (unbox socketcan-fd-box))
-          (socketcan-send! (unbox socketcan-fd-box) id payload
+         [fd0
+          (socketcan-send! fd0 id payload
                            #:extended? extended?)]
          [else
           (vbus-push! bus id payload
                       #:extended? extended?
+                      #:ch 0
                       #:ts (- (current-inexact-milliseconds)
                               (vbus-started-at bus)))])
        (hasheq 'ok #t
@@ -514,10 +612,10 @@
        (unless payload (raise-canal-error 'err-bad-hex))
        (when (> (bytes-length payload) 64)
          (raise-canal-error 'err-bad-dlc-fd))
+       (define fd0 (hash-ref (unbox socketcan-fds-box) 0 #f))
        (cond
-         [(and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
-               (unbox socketcan-fd-box))
-          (socketcan-send! (unbox socketcan-fd-box) id payload
+         [fd0
+          (socketcan-send! fd0 id payload
                            #:extended? extended? #:fd? #t
                            #:brs (> brs 0) #:esi (> esi 0))]
          [else
@@ -527,12 +625,64 @@
                               (vbus-started-at bus))
                       #:kind 'fd
                       #:brs (> brs 0)
-                      #:esi (> esi 0))])
+                      #:esi (> esi 0)
+                      #:ch 0)])
        (hasheq 'ok #t
                'id id 'ext extended?
                'dlc (bytes-length payload)
                'fd #t
                'brs (> brs 0) 'esi (> esi 0)
+               'phrase (format (s l 'phrase-sent)
+                               (format "0x~x" id)
+                               (bytes-length payload)))))]
+
+  ;; Send one frame on an explicit CHANNEL -- the multichannel transmit
+  ;; face (GLZ1 freezes bus/send and bus/send-fd at ch 0, so the channel
+  ;; parameter rides its own appended command). fd picks the frame kind:
+  ;; 0 classic (<= 8 bytes), 1 FD (<= 64 bytes, brs defaults ON like
+  ;; send-fd). On a socketcan channel the frame goes out through that
+  ;; channel's own fd; on a virtual channel it lands in the ring tagged
+  ;; with ch -- trace, signals and the recorder see the channel from
+  ;; birth. A channel outside the session's live set answers the stable
+  ;; err-bad-channel key, never a silent drop.
+  [(POST "api/bus/send-ch" #:returns GValue)
+   (bus-send-ch [id GInt64] [ext GInt64 0] [data GString ""]
+                [ch GInt64 0] [fd GInt64 0] [brs GInt64 1] [esi GInt64 0]
+                [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define bus (session-bus (current)))
+       (unless (vbus-running? bus) (raise-canal-error 'err-not-running))
+       (unless (and (exact-integer? ch) (>= ch 0) (< ch (unbox channels-box)))
+         (raise-canal-error 'err-bad-channel))
+       (define extended? (> ext 0))
+       (when (> id (if extended? #x1FFFFFFF #x7FF))
+         (raise-canal-error 'err-bad-id))
+       (define payload (hex->bytes data))
+       (unless payload (raise-canal-error 'err-bad-hex))
+       (define fd? (> fd 0))
+       (when (> (bytes-length payload) (if fd? 64 8))
+         (raise-canal-error (if fd? 'err-bad-dlc-fd 'err-bad-dlc)))
+       (define fd-e (hash-ref (unbox socketcan-fds-box) ch #f))
+       (if fd-e
+           (socketcan-send! fd-e id payload
+                            #:extended? extended? #:fd? fd?
+                            #:brs (and fd? (> brs 0)) #:esi (> esi 0))
+           (vbus-push! bus id payload
+                       #:extended? extended?
+                       #:ts (- (current-inexact-milliseconds)
+                               (vbus-started-at bus))
+                       #:kind (if fd? 'fd 'classic)
+                       #:brs (and fd? (> brs 0))
+                       #:esi (> esi 0)
+                       #:ch ch))
+       (hasheq 'ok #t
+               'id id 'ext extended?
+               'ch ch
+               'dlc (bytes-length payload)
+               'fd fd?
+               'brs (and fd? (> brs 0)) 'esi (> esi 0)
                'phrase (format (s l 'phrase-sent)
                                (format "0x~x" id)
                                (bytes-length payload)))))]
@@ -595,6 +745,7 @@
                      (hash-set (unbox restbus-muted-box) key #t)))
        (when (eq? (unbox bus-mode-box) 'virtual)
          (vbus-start! bus (filtered-schedule sess) #:preserve-clock? #t
+                      #:ch (unbox generator-ch-box)
                       #:payload-hook restbus-payload-hook))
        (define name
          (or (for/first ([sp (in-list (schedule-specs (session-schedule sess)))]
@@ -661,7 +812,9 @@
 
   ;; ---- sequence stimulus --------------------------------------------------
   ;; Send a frame sequence (the scripted stimulus face): entries of
-  ;; {id, ext, data, delayMs, fd?, brs?} walked by one registered thread
+  ;; {id, ext, data, delayMs, fd?, brs?, ch?} walked by one registered
+  ;; thread (ch defaults 0; a socketcan entry goes out that channel's
+  ;; own fd, a virtual entry lands in the ring tagged with ch)
   ;; — sleep the delay, then push (virtual) or write (socketcan). A new
   ;; sequence replaces the running one; bus/stop reaps it like any
   ;; generator. Validated all-or-nothing: a bad entry sends nothing.
@@ -683,7 +836,11 @@
            (define delay (hash-ref e 'delayMs 0))
            (define fd? (and (hash-ref e 'fd #f) #t))
            (define brs? (and (hash-ref e 'brs #f) #t))
+           (define ch (hash-ref e 'ch 0))
            (unless (exact-integer? id) (raise-canal-error 'err-bad-seq))
+           (unless (and (exact-integer? ch) (>= ch 0)
+                        (< ch (unbox channels-box)))
+             (raise-canal-error 'err-bad-channel))
            (define extended? (> ext 0))
            (when (> id (if extended? #x1FFFFFFF #x7FF))
              (raise-canal-error 'err-bad-id))
@@ -694,12 +851,13 @@
            (when (> (bytes-length payload) (if fd? 64 8))
              (raise-canal-error (if fd? 'err-bad-dlc-fd 'err-bad-dlc)))
            (list id extended? payload (exact->inexact (/ delay 1000.0))
-                 fd? brs?)))
+                 fd? brs? ch)))
        (stop-seq-if-active!)
-       (define fd-at-start (unbox socketcan-fd-box))
-       (define socketcan-at-start
-         (and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
-              fd-at-start))
+       ;; Snapshot the fds at validation time: the walk writes through
+       ;; the sockets the session had when the sequence started, and a
+       ;; per-entry lookup decides write-vs-ring (mixed rigs send onto
+       ;; both kinds of channel from one sequence).
+       (define fds-at-start (unbox socketcan-fds-box))
        (define cust (make-custodian))
        (define thd
          (parameterize ([current-custodian cust])
@@ -712,9 +870,11 @@
                 (define delay (fourth e))
                 (define fd? (fifth e))
                 (define brs? (sixth e))
+                (define ch (seventh e))
                 (sleep delay)
-                (if socketcan-at-start
-                    (socketcan-send! fd-at-start id payload
+                (define fd-e (hash-ref fds-at-start ch #f))
+                (if fd-e
+                    (socketcan-send! fd-e id payload
                                      #:extended? extended? #:fd? fd?
                                      #:brs brs?)
                     (vbus-push! bus id payload
@@ -722,7 +882,8 @@
                                 #:ts (- (current-inexact-milliseconds)
                                         (vbus-started-at bus))
                                 #:kind (if fd? 'fd 'classic)
-                                #:brs (and fd? brs?))))))))
+                                #:brs (and fd? brs?)
+                                #:ch ch)))))))
        (vbus-register-thread! bus thd cust)
        (set-box! seq-box (list cust thd))
        (hasheq 'ok #t
@@ -792,16 +953,21 @@
      (define names
        (for/hash ([sp (in-list (schedule-specs (session-schedule sess)))])
          (values (cons (spec-id sp) (spec-extended? sp)) (spec-name sp))))
+    ;; The bitrate is session-declared, not per-channel: per-channel
+    ;; bitrates belong to the channel-mapping face (the DBC symbol
+    ;; layer project), and this estimate says so in its honesty note.
      (hasheq 'ok #t
              'bitrate bitrate
              'windowMs (inexact->exact (round span-ms))
              'frames total
              'framesPerSecond (/ total span-s)
              'loadPercent load
+             'channels (unbox channels-box)
              'ids (for/list ([(k v) (in-hash rows)])
-                    (hasheq 'id (car k)
-                            'ext (cdr k)
-                            'name (hash-ref names k #f)
+                    (hasheq 'ch (first k)
+                            'id (second k)
+                            'ext (third k)
+                            'name (hash-ref names (cons (second k) (third k)) #f)
                             'count (first v)
                             'perSecond (/ (first v) span-s)
                             'bitsPerSecond (/ (second v) span-s)))))]
@@ -999,7 +1165,15 @@
             (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-log-parse #:detail (exn-message e)))])
               (read-log (string->path src))))
           (define bus (session-bus (current)))
-          (socketcan-close-open! socketcan-fd-box)
+          (socketcan-close-all! socketcan-fds-box)
+          (set-box! generator-ch-box 0)
+          ;; Channels as the log itself declares them: a multichannel
+          ;; recording replays onto its own channel count.
+          (set-box! channels-box
+                    (if (null? frames)
+                        1
+                        (add1 (for/fold ([m 0]) ([f (in-list frames)])
+                                (max m (frame-ch f))))))
           (set-box! bus-mode-box 'replay)
           (vbus-clear! bus)
           (vbus-play-start! bus frames)
@@ -1458,6 +1632,79 @@
     (check-true (>= (hash-ref ts-row-202 'count) 3))
     ;; A zero bitrate answers load 0 (no division by zero).
     (check-equal? (hash-ref (trace-stats 0 "en") 'loadPercent) 0.0)
+
+    ;; ---- multichannel: the connect list is the channel map --------------
+    ;; Two virtual channels: the generators run on the first, sends land
+    ;; tagged with their channel, and the stats face splits rows per
+    ;; (channel, id). Mixed rigs are the CI socketcan legs' business;
+    ;; here the virtual half pins the ring-side contract.
+    (define mc (bus-connect-channels "virtual,virtual" "en"))
+    (check-true (hash-ref mc 'ok))
+    (check-equal? (hash-ref mc 'channels) 2)
+    (check-true (hash-ref mc 'generatorCh))
+    (check-true (andmap (lambda (c) (equal? (hash-ref c 'kind) "virtual"))
+                        (hash-ref mc 'channelList)))
+    ;; The interfaces face carries the live channel count.
+    (check-equal? (hash-ref (bus-interfaces "en") 'channels) 2)
+    ;; An empty channel list is a stable error, never a phantom connect.
+    (check-equal? (hash-ref (bus-connect-channels "" "en") 'error-key)
+                  'err-iface)
+    ;; Send on channel 1: the ring says ch 1 (classic and FD both).
+    (check-true (hash-ref (bus-send-ch #x404 0 "AB" 1 0 1 0 "en") 'ok))
+    (check-true (hash-ref (bus-send-ch #x405 0 (make-string 128 #\a) 1 1 1 0 "en")
+                          'ok))
+    (sleep 0.15)
+    (define-values (mc-f mc-cur _mc) (vbus-poll rb-bus 0 500))
+    (check-true (andmap (lambda (f) (= (frame-ch f) 1))
+                        (filter (lambda (f) (= (frame-id f) #x404)) mc-f)))
+    (check-true (andmap (lambda (f) (and (eq? (frame-kind f) 'fd)
+                                         (= (frame-ch f) 1)))
+                        (filter (lambda (f) (= (frame-id f) #x405)) mc-f)))
+    ;; The generators ride the FIRST virtual channel (index 0).
+    (check-true (andmap (lambda (f) (= (frame-ch f) 0))
+                        (filter (lambda (f) (= (frame-id f) 100)) mc-f)))
+    ;; An out-of-range channel: stable key, nothing lands.
+    (check-equal? (hash-ref (bus-send-ch #x404 0 "AB" 9 0 1 0 "en") 'error-key)
+                  'err-bad-channel)
+    ;; Stats split per (channel, id): 0x404 on ch 1, generators on ch 0.
+    (define mts (trace-stats 500000 "en"))
+    (check-equal? (hash-ref mts 'channels) 2)
+    (check-true (if (findf (lambda (m) (and (= (hash-ref m 'id) #x404)
+                                             (= (hash-ref m 'ch) 1)))
+                            (hash-ref mts 'ids))
+                     #t #f))
+    ;; Sequence entries carry ch too (all-or-nothing bounds check).
+    (check-true (hash-ref (bus-send-seq
+                           (list (hasheq 'id #x301 'ext 0 'data "11"
+                                         'delayMs 0 'ch 1))
+                           "en")
+                          'ok))
+    (sleep 0.15)
+    (define-values (mc2-f _mc2c _mc2) (vbus-poll rb-bus mc-cur 500))
+    (check-true (andmap (lambda (f) (= (frame-ch f) 1))
+                        (filter (lambda (f) (= (frame-id f) #x301)) mc2-f)))
+    (check-equal? (hash-ref (bus-send-seq
+                             (list (hasheq 'id #x301 'ext 0 'data "11"
+                                           'delayMs 0 'ch 9))
+                             "en") 'error-key)
+                  'err-bad-channel)
+    ;; Replay declares its own channels from the log: a /3 frame on
+    ;; channel 2 replays onto a 3-channel session, tag intact.
+    (define mc-log-path (build-path log-dir "mc3.log"))
+    (call-with-output-file mc-log-path #:exists 'truncate
+      (lambda (p)
+        (display "{\"schema\":\"canal.log/3\",\"dbc\":\"demo.dbc\"}\n" p)
+        (display "{\"seq\":1,\"ts\":10,\"id\":404,\"ext\":false,\"dlc\":1,\"data\":\"AB\",\"fd\":false,\"brs\":false,\"esi\":false,\"ch\":2}\n" p)
+        (display "{\"end\":{\"frames\":1,\"gaps\":0,\"skipped\":0}}\n" p)))
+    (define rep3 (replay-start (path->string mc-log-path) "en"))
+    (check-true (hash-ref rep3 'ok))
+    (check-equal? (hash-ref (bus-interfaces "en") 'channels) 3)
+    (sleep 0.15)
+    (define-values (rp-f _rp-c _rp) (vbus-poll rb-bus 0 500))
+    (check-true (andmap (lambda (f) (= (frame-ch f) 2))
+                        (filter (lambda (f) (= (frame-id f) 404)) rp-f)))
+    ;; Back to a stopped, single-channel-clean session for later blocks.
+    (check-true (hash-ref (bus-stop "en") 'ok))
 
     ;; ---- explicit-path DBC face (the agent twin of dbc/open) -------------
     (define dbp (dbc-open-path (path->string demo-dbc-path) "en"))

@@ -10,7 +10,11 @@
 ;; Frame line (the subset we read):
 ;;   <seconds> <channel> <hex-id>[x] <Rx|Tx> <d|r> <dlc> <hex bytes...>
 ;; The trailing x marks a 29-bit id; r is a remote frame (dlc, no
-;; data); ts is seconds (relative mode) -> ms here.
+;; data); ts is seconds (relative mode) -> ms here. The channel number
+;; rides through AS GIVEN — ASC files number channels from 1; Canal's
+;; live channels are 0-based connect-list positions, but an import
+;; face records, it does not editorialize: what the file says is what
+;; the trace shows.
 
 (require racket/file
          racket/list
@@ -52,13 +56,14 @@
        (lambda (m)
          ;; m = (full g1-ts g2-channel g3-id g4-x g5-dir g6-d|r g7-dlc g8-data)
          (define ts-s (string->number (second m)))
+         (define ch (string->number (third m)))
          (define id (string->number (fourth m) 16))
          (define extended? (equal? (fifth m) "x"))
          (define remote? (equal? (seventh m) "r"))
          (define dlc (string->number (eighth m)))
          (define data (and (not remote?) (hex->bytes (ninth m))))
          (cond
-           [(not (and ts-s id dlc (or remote? data)))
+           [(not (and ts-s ch id dlc (or remote? data)))
             (skip! trimmed)]
            [(> dlc 8) (skip! trimmed)]  ; classic subset only
            [else
@@ -66,7 +71,7 @@
                   (cons (frame (length frames) id extended? dlc
                               (if remote? (make-bytes 0) data)
                               (* ts-s 1000.0)
-                              'classic #f #f)
+                              'classic #f #f ch)
                         frames))]))]
       [else (skip! trimmed)]))
   ;; seq in file order: frames were collected newest-first.
@@ -74,7 +79,7 @@
   (define renumbered
     (for/list ([f (in-list ordered)] [n (in-naturals 1)])
       (frame n (frame-id f) (frame-extended? f) (frame-dlc f)
-             (frame-data f) (frame-ts f) 'classic #f #f)))
+             (frame-data f) (frame-ts f) 'classic #f #f (frame-ch f))))
   (values (hasheq 'frames (length renumbered)
                   'skipped skipped
                   'first-skipped first-skipped)

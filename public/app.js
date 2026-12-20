@@ -65,7 +65,7 @@ var cellWriters = [];
   var fragment = document.createDocumentFragment();
   for (var i = 0; i < POOL; i++) {
     var tr = document.createElement('tr');
-    for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
+    for (var c = 0; c < 6; c++) tr.appendChild(document.createElement('td'));
     tr.addEventListener('click', makeRowSelect(tr));
     fragment.appendChild(tr);
     poolRows.push(tr);
@@ -74,7 +74,8 @@ var cellWriters = [];
   poolRows.forEach(function (tr) {
     var cells = tr.children;
     cellWriters.push({
-      ts: cells[0], id: cells[1], name: cells[2], dlc: cells[3], data: cells[4]
+      ts: cells[0], ch: cells[1], id: cells[2], name: cells[3],
+      dlc: cells[4], data: cells[5]
     });
   });
 })();
@@ -91,6 +92,13 @@ function makeRowSelect(tr) {
 
 function hexSpaced(hex) {
   return (hex || '').replace(/(..)/g, '$1 ').trim();
+}
+
+// The stimulus channel box: 0 when empty or not a number (the
+// single-channel default; the engine bounds it against the live set).
+function chOf() {
+  var v = parseInt($('stimCh').value, 10);
+  return (isNaN(v) || v < 0) ? 0 : v;
 }
 
 function idText(id, ext) {
@@ -166,7 +174,7 @@ function startCommit() {
 // every frame the filter swallowed (never silent).
 function frameMatches(f) {
   if (!filterQ) return true;
-  var hay = (idText(f.id, f.ext) + ' '
+  var hay = ((f.ch || 0) + ' ' + idText(f.id, f.ext) + ' '
              + (idNames[f.id + '|' + (f.ext ? 1 : 0)] || '') + ' '
              + (f.data || '')).toLowerCase();
   return hay.indexOf(filterQ) >= 0;
@@ -175,6 +183,7 @@ function frameMatches(f) {
 function commitRow(f) {
   var w = cellWriters[poolCursor];
   w.ts.textContent = Math.round(f.ts);
+  w.ch.textContent = (f.ch || 0);
   w.id.textContent = idText(f.id, f.ext);
   w.name.textContent = idNames[f.id + '|' + (f.ext ? 1 : 0)] || '';
   // FD frames carry a badge so the eye never mistakes them for classic.
@@ -207,6 +216,7 @@ function showDetail(f) {
       var rows = [
         ['ID', idText(f.id, f.ext)],
         ['Name', resp.known ? resp.message : (idNames[f.id + '|' + (f.ext ? 1 : 0)] || '—')],
+        [t('lbl-ch'), (f.ch || 0)],
         [t('lbl-kind'), f.fd ? t('kind-fd') : t('kind-classic')],
         ['Sequence', f.seq],
         ['Time', Math.round(f.ts) + ' ms'],
@@ -315,6 +325,18 @@ function applyInterfaces(interfaces) {
 
 $('connectBtn').addEventListener('click', function () {
   glaze.api.busConnectIface({ lang: lang, interface: $('ifaceSel').value || 'virtual' })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      adoptRunning(resp, resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+// Multichannel connect: a comma list ("virtual,vcan0,vcan1") drives
+// api/bus/connect-channels; mixed rigs are the point (generators on the
+// first virtual channel, one socket per socketcan entry).
+$('multiBtn').addEventListener('click', function () {
+  glaze.api.busConnectChannels({ ifaces: $('multiIfaces').value.trim(), lang: lang })
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
       adoptRunning(resp, resp.phrase);
@@ -458,17 +480,19 @@ function renderStats(resp) {
   var tbody = $('statsBody');
   var seen = {};
   (resp.ids || []).forEach(function (m) {
-    var key = m.id + '|' + (m.ext ? 1 : 0);
+    var key = (m.ch || 0) + '|' + m.id + '|' + (m.ext ? 1 : 0);
     seen[key] = true;
     var row = statRows[key];
     if (!row) {
       var tr = document.createElement('tr');
-      for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
+      for (var c = 0; c < 6; c++) tr.appendChild(document.createElement('td'));
       tbody.appendChild(tr);
       row = statRows[key] =
-        { tr: tr, id: tr.children[0], name: tr.children[1],
-          count: tr.children[2], rate: tr.children[3], bits: tr.children[4] };
+        { tr: tr, ch: tr.children[0], id: tr.children[1],
+          name: tr.children[2], count: tr.children[3],
+          rate: tr.children[4], bits: tr.children[5] };
     }
+    row.ch.textContent = (m.ch || 0);
     row.id.textContent = idText(m.id, m.ext);
     row.name.textContent = m.name || '';
     row.count.textContent = m.count;
@@ -1007,7 +1031,8 @@ $('stimSend').addEventListener('click', function () {
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
       if (!resp.known) { setStatus(t('note-unknown-id')); return; }
-      return glaze.api.busSend({ id: id, ext: ext, data: resp.data, lang: lang });
+      return glaze.api.busSendCh({ id: id, ext: ext, data: resp.data,
+                                   ch: chOf(), fd: 0, lang: lang });
     })
     .then(function (resp) {
       if (!resp) return;
@@ -1027,9 +1052,10 @@ $('stimRawSend').addEventListener('click', function () {
   if (isNaN(id)) { setStatus(t('err-bad-id')); return; }
   var ext = $('stimRawExt').checked ? 1 : 0;
   var data = $('stimRawData').value.trim();
-  var call = $('stimRawFd').checked
-    ? glaze.api.busSendFd({ id: id, ext: ext, data: data, brs: 1, esi: 0, lang: lang })
-    : glaze.api.busSend({ id: id, ext: ext, data: data, lang: lang });
+  var call = glaze.api.busSendCh({ id: id, ext: ext, data: data,
+                                    ch: chOf(),
+                                    fd: $('stimRawFd').checked ? 1 : 0,
+                                    brs: 1, esi: 0, lang: lang });
   call
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
@@ -1075,6 +1101,17 @@ function bootConnectRequested() {
   try {
     return new URLSearchParams(window.location.search).get('connect') === '1';
   } catch (e) { return false; }
+}
+
+// ?channels=N with ?connect=1 boots the MULTICHANNEL face: N virtual
+// channels through api/bus/connect-channels (the acceptance leg drives
+// this instead of the single connect).
+function bootChannelsRequested() {
+  try {
+    var v = parseInt(
+      new URLSearchParams(window.location.search).get('channels') || '', 10);
+    return (isNaN(v) || v < 1) ? 0 : v;
+  } catch (e) { return 0; }
 }
 
 // Bootstrap query for the views: `?view=trace|signals|adapters` switches
@@ -1134,6 +1171,11 @@ Promise.all([
   $('lblRate').textContent = t('lbl-rate');
   $('lblBits').textContent = t('lbl-bits');
   $('traceFilter').placeholder = t('hint-filter');
+  $('lblCh').textContent = t('lbl-ch');
+  $('lblChStat').textContent = t('lbl-ch');
+  $('multiBtn').textContent = t('btn-connect-channels');
+  $('multiIfaces').placeholder = t('hint-channels');
+  $('stimCh').placeholder = t('lbl-ch');
   $('sigHead').textContent = t('sig-head');
   $('adaptersHead').textContent = t('ad-iface-head');
   $('adDbcHead').textContent = t('ad-dbc-head');
@@ -1158,7 +1200,18 @@ Promise.all([
   var bootView = bootViewRequested();
   if (bootView) setView(bootView);
   if (bootConnectRequested()) {
-    $('connectBtn').click();
+    var n = bootChannelsRequested();
+    if (n) {
+      glaze.api.busConnectChannels({
+          ifaces: new Array(n).fill('virtual').join(','), lang: lang })
+        .then(function (resp) {
+          if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+          adoptRunning(resp, resp.phrase);
+        })
+        .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+    } else {
+      $('connectBtn').click();
+    }
   }
 }).catch(function (e) {
   setStatus(t('err-unexpected'), String(e));

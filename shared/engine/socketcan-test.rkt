@@ -173,5 +173,43 @@
    (socketcan-close-open! fd-box)
    (socketcan-close-open! obs-box)
 
+   ;; Multichannel: two sockets into ONE ring, every frame tagged with
+   ;; the channel (position in the connect list) from birth. A frame on
+   ;; vcan0 never carries channel 1 — the interface IS the isolation.
+   (cond
+     [(not (member "vcan1" (can-interfaces)))
+      (displayln "skip: multichannel leg needs vcan1 (CI provides it)")]
+     [else
+      (define mcbus (make-vbus #:capacity 64))
+      (define fds-box (box (hash)))
+      (socketcan-start! mcbus "vcan0" #:ch 0 #:fds-box fds-box)
+      (socketcan-start! mcbus "vcan1" #:ch 1 #:fds-box fds-box)
+      (check-equal? (hash-count (unbox fds-box)) 2)
+      (define w1 (socketcan-open! "vcan0"))
+      (define w2 (socketcan-open! "vcan1"))
+      (socketcan-send! w1 #x111 (bytes #x01))
+      (socketcan-send! w2 #x222 (bytes #x02))
+      (define got-mc '())
+      (define deadline-mc (+ (current-inexact-milliseconds) 2000))
+      (let loop-mc ()
+        (define-values (frames next skipped) (vbus-poll mcbus 0 100))
+        (set! got-mc (append got-mc frames))
+        (unless (or (>= (length got-mc) 2)
+                    (> (current-inexact-milliseconds) deadline-mc))
+          (sleep 0.05)
+          (loop-mc)))
+      (check-equal? (length got-mc) 2)
+      (check-true (andmap (lambda (f) (= (frame-ch f) 0))
+                          (filter (lambda (f) (= (frame-id f) #x111)) got-mc)))
+      (check-true (andmap (lambda (f) (= (frame-ch f) 1))
+                          (filter (lambda (f) (= (frame-id f) #x222)) got-mc)))
+      (vbus-stop! mcbus)
+      ;; One call closes the whole channel set; idempotent.
+      (socketcan-close-all! fds-box)
+      (socketcan-close-all! fds-box)
+      (check-equal? (hash-count (unbox fds-box)) 0)
+      (socketcan-close! w1)
+      (socketcan-close! w2)])
+
    ;; A nonexistent interface answers a clean exn.
    (check-exn exn:fail? (lambda () (socketcan-open! "canX")))])

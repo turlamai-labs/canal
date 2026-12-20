@@ -44,6 +44,9 @@ EOF
 (check-equal? (frame-dlc f1) 8)
 (check-equal? (frame-data f1) (bytes #x64 0 0 #x80 0 0 0 0))
 (check-equal? (frame-kind f1) 'classic)
+;; The ASC channel number rides through as given (files number from 1).
+(check-equal? (frame-ch f1) 1)
+(check-equal? (frame-ch f3) 1)
 
 (check-equal? (frame-ts f2) 2.1)
 (check-equal? (frame-id f2) #x202)

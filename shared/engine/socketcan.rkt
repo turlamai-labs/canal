@@ -30,6 +30,7 @@
          socketcan-open!
          socketcan-close!
          socketcan-close-open!
+         socketcan-close-all!
          socketcan-start!
          socketcan-send!
          make-can-frame-bytes
@@ -222,6 +223,14 @@
     (libc-close fd)
     (set-box! fd-box #f)))
 
+;; The multichannel face of the same contract: fds-box is a hash of
+;; channel index -> fd. Close every live fd and reset the hash — the
+;; engine's stop path owns the close for the whole channel set at once.
+(define (socketcan-close-all! fds-box)
+  (for ([fd (in-hash-values (unbox fds-box))])
+    (libc-close fd))
+  (set-box! fds-box (hash)))
+
 ;; ---- reader loop ---------------------------------------------------------------
 
 ;; One reader thread: non-blocking read (a stopped bus can always be
@@ -230,14 +239,19 @@
 ;; accounting the virtual bus and the trace view use. The thread
 ;; registers itself like the built-in generators, so vbus-stop! owns
 ;; its lifecycle.
-;; The fd is reported through `fd-box` when given: the P2 stimulus
-;; write path uses the same socket, and the engine closes it on stop
-;; (custodian termination does not run the thread's close tail).
-(define (socketcan-start! bus ifname #:fd-box [fd-box #f])
+;; The fd is reported through `fd-box` (single-channel face) or
+;; `fds-box` (multichannel: a hash of channel index -> fd) when given:
+;; the stimulus write paths use the same sockets, and the engine closes
+;; them on stop (custodian termination does not run the thread's close
+;; tail). `ch` is the channel index frames from this socket are tagged
+;; with — its position in the connect list.
+(define (socketcan-start! bus ifname #:ch [ch 0]
+                          #:fd-box [fd-box #f] #:fds-box [fds-box #f])
   (define fd (socketcan-open! ifname))
   (define started (current-inexact-milliseconds))
   (define buf (make-bytes CANFD-FRAME-SIZE))
   (when fd-box (set-box! fd-box fd))
+  (when fds-box (set-box! fds-box (hash-set (unbox fds-box) ch fd)))
   ;; The reader lives under its own custodian, registered with the bus:
   ;; vbus-stop! shuts it down from any request context (kill-thread
   ;; across glaze handler custodians is refused — the same lifecycle
@@ -258,7 +272,8 @@
                           #:ts (- (current-inexact-milliseconds) started)
                           #:kind (if fd? 'fd 'classic)
                           #:brs brs
-                          #:esi esi)
+                          #:esi esi
+                          #:ch ch)
               (loop)]
              [(eqv? n -1)
               ;; EAGAIN: no frame waiting — poll cadence keeps the thread
@@ -268,7 +283,9 @@
                 (loop))]))
          ;; Natural exit owns the close and the box.
          (socketcan-close! fd)
-         (when fd-box (set-box! fd-box #f))))))
+         (when fd-box (set-box! fd-box #f))
+         (when fds-box
+           (set-box! fds-box (hash-remove (unbox fds-box) ch)))))))
   (vbus-register-thread! bus thd cust)
   thd)
 

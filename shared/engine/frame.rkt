@@ -6,7 +6,9 @@
 ;; timeline in tick mode, wall clock in live mode). dlc is the actual
 ;; byte length (8 classic, up to 64 FD). kind is 'classic or 'fd;
 ;; brs (bit-rate switch) and esi (error state indicator) are FD-only
-;; flags and ride as #f on classic frames.
+;; flags and ride as #f on classic frames. ch is the channel index the
+;; frame belongs to (0-based; SocketCAN position in the connect list,
+;; 0 for the single-channel faces, the file's own number for imports).
 
 (require racket/format
          racket/string)
@@ -16,7 +18,7 @@
          bytes->hex
          hex->bytes)
 
-(struct frame (seq id extended? dlc data ts kind brs esi) #:transparent)
+(struct frame (seq id extended? dlc data ts kind brs esi ch) #:transparent)
 
 (define (frame->jsexpr f)
   (hasheq 'seq (frame-seq f)
@@ -27,7 +29,8 @@
           'ts (frame-ts f)
           'fd (eq? (frame-kind f) 'fd)
           'brs (frame-brs f)
-          'esi (frame-esi f)))
+          'esi (frame-esi f)
+          'ch (frame-ch f)))
 
 ;; Uppercase hex, two digits per byte — the display and CLI contract.
 (define (bytes->hex bs)

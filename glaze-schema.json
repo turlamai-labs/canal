@@ -29,6 +29,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/bus/connect-channels"
+    },
+    {
+      "method": "POST",
       "path": "/api/bus/connect"
     },
     {
@@ -42,6 +46,10 @@
     {
       "method": "POST",
       "path": "/api/bus/send-fd"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bus/send-ch"
     },
     {
       "method": "POST",
@@ -175,6 +183,30 @@
       },
       {
         "errors": [],
+        "name": "busConnectChannels",
+        "parameters": [
+          {
+            "name": "ifaces",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
         "name": "busConnectIface",
         "parameters": [
           {
@@ -237,6 +269,72 @@
             "type": {
               "kind": "scalar",
               "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busSendCh",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "data",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "ch",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "fd",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "brs",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "esi",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
             }
           },
           {

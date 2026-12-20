@@ -73,6 +73,11 @@
    'lbl-filter "过滤"
    'lbl-filtered "已过滤"
    'hint-filter "id / 名称 / 十六进制子串"
+   'lbl-ch "通道"
+   'btn-connect-channels "多通道连接"
+   'hint-channels "virtual,vcan0,vcan1"
+   'phrase-connected-channels "已连接 ~a 个通道，环已就绪。"
+   'err-bad-channel "会话中不存在该通道（先连接，或在已有通道上发送）。"
 
    ;; ---- 仿真视图 ----
    'sim-restbus-head "Restbus——调度报文"

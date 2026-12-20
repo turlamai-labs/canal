@@ -20,6 +20,7 @@
          glaze
          "main.rkt"
          "shared/engine/bus.rkt"
+         "shared/engine/frame.rkt"
          "shared/engine/main.rkt")
 
 (define verdicts '())
@@ -42,6 +43,12 @@
 ;; Signals/Adapters screens are acceptance-drivable without a click.
 (define (with-view-query url view)
   (string-append (with-connect-query url) "&view=" view))
+
+;; The multichannel bootstrap: two virtual channels through the same
+;; first-run contract (agents and CI drive what a human would click).
+(define (with-channels-query url)
+  (string-append url (if (regexp-match? #rx"\\?" url) "&" "?")
+                 "connect=1&channels=2"))
 
 (define-values (_kind stop)
   (run-app #:public-dir public
@@ -125,6 +132,49 @@
                (when simulate-shot
                  (printf "[verify] simulate screenshot = ~a\n" simulate-shot)))
 
+             ;; Gate 5: the multichannel face. ?connect=1&channels=2
+             ;; connects TWO virtual channels; a channel-1 send must
+             ;; land in the ring TAGGED ch 1 — the channel is born on
+             ;; the bus, never painted on afterwards.
+             (define mc-connected? #f)
+             (define mc-tagged? #f)
+             (define mc-shot #f)
+             (when connected?
+               (webview-navigate wv (with-channels-query url))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (set! mc-connected?
+                     (wait-until
+                       (lambda ()
+                         (and (vbus-running? (session-bus (current)))
+                              (= 2 (hash-ref (bus-interfaces "en") 'channels))))
+                       10000))
+               (when mc-connected?
+                 (bus-send-ch #x7E5 0 "C0FFEE" 1 0 1 0 "en")
+                 (define mc-bus (session-bus (current)))
+                 ;; Cursor-following poll: at burst rates the ring outruns
+                 ;; any fixed window, so each pass resumes from its own
+                 ;; next cursor (the same contract the trace view uses).
+                 (define mc-cursor 0)
+                 (set! mc-tagged?
+                       (wait-until
+                         (lambda ()
+                           (define-values (mc-frames mc-next _mc-skip)
+                             (vbus-poll mc-bus mc-cursor 500))
+                           (set! mc-cursor mc-next)
+                           (if (if (member #t
+                                           (map (lambda (f)
+                                                  (and (= (frame-id f) #x7E5)
+                                                       (= (frame-ch f) 1)))
+                                                mc-frames))
+                                   #t #f)
+                               #t
+                               #f))
+                         8000))
+                 (sleep 1.0)
+                 (set! mc-shot (webview-capture! wv))
+                 (when mc-shot
+                   (printf "[verify] multichannel screenshot = ~a\n" mc-shot))))
+
              (set! verdicts
                    (list (cons 'page-loaded loaded?)
                          (cons 'url boot-url-ok?)
@@ -132,7 +182,10 @@
                          (cons 'capture (shot-ok? shot))
                          (cons 'signals-capture (shot-ok? signals-shot))
                          (cons 'adapters-capture (shot-ok? adapters-shot))
-                         (cons 'simulate-capture (shot-ok? simulate-shot))))
+                         (cons 'simulate-capture (shot-ok? simulate-shot))
+                         (cons 'multichannel-connected mc-connected?)
+                         (cons 'multichannel-tagged mc-tagged?)
+                         (cons 'multichannel-capture (shot-ok? mc-shot))))
              (webview-close wv))))
 
 (void (stop))
