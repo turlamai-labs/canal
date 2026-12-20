@@ -1,387 +1,108 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Canal — Trace</title>
-<link rel="stylesheet" href="shared.css">
-<style>
-  /* Page-local: the trace canvas fills the remaining height. */
-  .trace-panel { flex: 1; display: flex; flex-direction: column; min-height: 240px; }
-  .trace-scroll { flex: 1; overflow: auto; min-height: 0; border-radius: 0 0 12px 12px; }
-  .detail-panel { flex: none; }
-</style>
-</head>
-<body>
-
-<header class="topbar">
-  <span class="brand">Canal</span>
-  <span class="tagline">agent-native, vendor-neutral ECU bus workbench — prototype</span>
-  <button class="quiet theme-toggle" id="themeToggle" aria-label="Switch theme" title="Switch theme">
-    <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-    <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-  </button>
-</header>
-
-<div class="layout">
-  <nav class="sidebar">
-    <a href="index.html" aria-current="page">Trace</a>
-    <a href="signals.html">Signals</a>
-    <a href="adapters.html">Adapters</a>
-  </nav>
-
-  <main class="main">
-    <!-- Instrumentation strip: the first-verification slice lives here.
-         Numbers only, no decorative motion (监控档). -->
-    <div class="strip" role="group" aria-label="Bus controls and measurement">
-      <label>Rate
-        <select id="rate">
-          <option value="30">30 msg/s</option>
-          <option value="300" selected>300 msg/s</option>
-          <option value="1000">1 000 msg/s</option>
-          <option value="5000">5 000 msg/s</option>
-          <option value="20000">20 000 msg/s</option>
-        </select>
-      </label>
-      <button class="primary" id="connectBtn">Connect</button>
-      <button id="stopBtn" disabled>Stop</button>
-      <button id="pauseBtn" disabled>Pause view</button>
-      <span>pushed <b class="metric" id="mProduced">0</b>/s</span>
-      <span>rendered <b class="metric" id="mRendered">0</b>/s</span>
-      <span>backlog <b class="metric" id="mBacklog">0</b></span>
-      <span>trimmed <b class="metric" id="mTrimmed">0</b></span>
-      <span>commit <b class="metric" id="mTicks">0</b>/s</span>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Canal · Capture analysis</title>
+  <link rel="stylesheet" href="shared.css" />
+  <link rel="stylesheet" href="capture.css" />
+  <header>
+    <strong
+      ><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true">
+        <path
+          d="M2 15h6l4-12 6 20 4-12h6"
+          fill="none"
+          stroke="var(--accent)"
+          stroke-width="3"
+          stroke-linejoin="round"
+        /></svg
+      >Canal</strong
+    >
+    <nav>
+      <a href="index.html" aria-current="page">Capture</a
+      ><a href="trace.html">Trace</a><a href="signals.html">Signals</a
+      ><a href="adapters.html">Adapters</a>
+    </nav>
+    <span class="push source">Synthetic · CAN 1</span>
+    <button
+      id="theme"
+      class="quiet"
+      aria-label="Switch theme"
+      title="Switch theme"
+    ></button>
+    <button id="save">Export filtered JSON</button>
+  </header>
+  <section class="bar">
+    <button id="play" class="primary"></button>
+    <select id="rate" aria-label="Playback speed">
+      <option>0.1×</option>
+      <option selected>0.5×</option>
+      <option>1×</option>
+    </select>
+    <code id="clock"></code><span class="optional">/ 6.000 s</span>
+    <span class="push"></span>
+    <button id="event">Cycle gap</button>
+    <button id="pin" title="Set reference at selected frame">Set A</button>
+    <code id="delta"></code>
+  </section>
+  <main>
+    <div id="workspace">
+      <section class="bar">
+        <b>Signal scope</b><span class="optional">Drive cycle</span>
+        <span class="push"></span
+        ><button id="out" aria-label="Zoom out">−</button><code id="span"></code
+        ><button id="in" aria-label="Zoom in">+</button
+        ><button id="fit">Fit</button>
+      </section>
+      <div id="scope">
+        <div id="legend"></div>
+        <div
+          id="plot"
+          role="slider"
+          tabindex="0"
+          aria-label="Capture cursor in milliseconds"
+          aria-valuemin="0"
+          aria-valuemax="6000"
+        >
+          <svg
+            width="100%"
+            height="100%"
+            preserveAspectRatio="none"
+            viewBox="0 0 1200 300"
+          ></svg>
+          <div id="ticks"></div>
+          <div id="a">A</div>
+          <div id="b">B</div>
+        </div>
+      </div>
+      <section class="bar">
+        <b>Trace</b><span id="count" aria-live="polite"></span
+        ><input
+          class="push"
+          type="search"
+          id="filter"
+          placeholder="Filter ID, message, data"
+          aria-label="Filter frames"
+        /><button id="clear">Clear</button>
+      </section>
+      <div
+        id="rows"
+        tabindex="0"
+        role="listbox"
+        aria-label="Frames, use up and down arrows"
+      ></div>
     </div>
-
-    <section class="panel trace-panel" aria-label="Trace stream">
-      <div class="panel-head">
-        <span>Trace — virtual bus</span>
-        <span style="flex:1"></span>
-        <span style="font-weight:400;color:var(--muted)" id="poolNote">row pool 500 · newest at bottom</span>
-      </div>
-      <div class="trace-scroll">
-        <table class="trace">
-          <thead>
-            <tr>
-              <th class="c-ts">Time ms</th>
-              <th class="c-id">ID</th>
-              <th class="c-name">Name</th>
-              <th class="c-dlc">DLC</th>
-              <th class="c-data">Data</th>
-            </tr>
-          </thead>
-          <tbody id="traceBody"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Subordinate panel: one at a time, appears with the task (row
-         selection), never competes with the main canvas. -->
-    <section class="panel detail-panel" id="detailPanel" hidden>
-      <div class="panel-head">
-        <span id="detailTitle">Frame</span>
-        <span style="flex:1"></span>
-        <button class="quiet" id="detailClose" aria-label="Close detail">Close</button>
-      </div>
-      <div class="panel-body">
-        <div class="detail-grid" id="detailGrid"></div>
-      </div>
-    </section>
+    <aside>
+      <section class="bar">
+        <b>Frame inspector</b
+        ><button class="push" id="isolate">Only this ID</button>
+      </section>
+      <div id="detail"></div>
+    </aside>
   </main>
-</div>
-
-<footer class="status" id="statusLine">
-  Prototype: frames come from a local synthetic pump; the engine routes
-  (api/bus/connect, api/trace/poll, decode) land with the implementation
-  slice. Select a row to decode it.
-</footer>
-
-<script>
-'use strict';
-
-// ---- theme ------------------------------------------------------------
-// Quiet toggle, persisted locally; no external resources.
-(function () {
-  var root = document.documentElement;
-  var stored = null;
-  try { stored = localStorage.getItem('canal-prototype-theme'); } catch (e) {}
-  if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
-  var moon = document.getElementById('iconMoon');
-  var sun = document.getElementById('iconSun');
-  function sync() {
-    var dark = root.getAttribute('data-theme') !== 'light';
-    moon.style.display = dark ? '' : 'none';
-    sun.style.display = dark ? 'none' : '';
-  }
-  sync();
-  document.getElementById('themeToggle').addEventListener('click', function () {
-    var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    root.setAttribute('data-theme', next);
-    try { localStorage.setItem('canal-prototype-theme', next); } catch (e) {}
-    sync();
-  });
-})();
-
-// ---- synthetic bus (prototype stand-in for the engine ring) -----------
-// Same contract as shared/engine/bus.rkt: latest-wins overflow, counted,
-// never silent. Three demo messages from examples/demo.dbc.
-
-var NAMEDB = {
-  100: { name: 'EngineState', decode: decodeEngineState },
-  202: { name: 'VehicleSpeed', decode: decodeVehicleSpeed },
-  513: { name: 'DoorStatus', decode: decodeDoorStatus }
-};
-
-function decodeEngineState(bytes) {
-  var raw = bytes[0] | (bytes[1] << 8);
-  return { EngineSpeed: (raw * 0.25).toFixed(2) + ' rpm',
-           IgnitionOn: (bytes[3] & 0x80) ? 'on' : 'off' };
-}
-function decodeVehicleSpeed(bytes) {
-  var raw = bytes[0] | (bytes[1] << 8);
-  return { SpeedKph: (raw * 0.01).toFixed(2) + ' kph' };
-}
-function decodeDoorStatus(bytes) {
-  return { DriverDoorOpen: bytes[0] & 1 ? 'yes' : 'no',
-           LocksEngaged: bytes[0] & 2 ? 'yes' : 'no' };
-}
-
-function makeFrame(seq, ts) {
-  var pick = seq % 4;
-  var id, bytes;
-  if (pick === 3) { id = 513; bytes = [0x03, 0, 0, 0, 0, 0, 0, 0]; }
-  else if (pick === 2) { id = 100; bytes = [seq & 0xff, (seq >> 8) & 0xff, 0, 0, 0, 0, 0, 0]; }
-  else { id = 202; bytes = [seq & 0xff, (seq >> 8) & 0xff, 0, 0, 0, 0, 0, 0]; }
-  return { seq: seq, ts: ts, id: id, bytes: bytes,
-           name: NAMEDB[id].name, decode: NAMEDB[id].decode(bytes) };
-}
-
-// ---- state --------------------------------------------------------------
-var POOL = 500;            // fixed row pool — no DOM growth after warm-up
-var BACKLOG_CAP = 8192;    // producer→renderer ring, latest-wins
-var COMMIT_BUDGET = 256;   // max rows committed per commit tick
-var COMMIT_MS = 33;        // commit tick cadence (~30/s)
-
-var running = false;
-var viewPaused = false;
-var rate = 300;
-var seq = 0;
-var startedAt = 0;
-var backlog = [];           // pending frames for the renderer
-var trimmed = 0;            // view-side sampling loss (engine ring is truth)
-var producedWindow = 0;     // counters for the 1 s metric tick
-var renderedWindow = 0;
-var commitTicks = 0;        // commit ticks per second (fps dies in hidden panes)
-var selectedSeq = null;
-
-// ---- row pool -----------------------------------------------------------
-var body = document.getElementById('traceBody');
-var poolRows = [];
-var poolCursor = 0;         // next pool slot to overwrite (oldest)
-
-(function buildPool() {
-  var fragment = document.createDocumentFragment();
-  for (var i = 0; i < POOL; i++) {
-    var tr = document.createElement('tr');
-    for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
-    tr.addEventListener('click', makeRowSelect(tr));
-    fragment.appendChild(tr);
-    poolRows.push(tr);
-  }
-  body.appendChild(fragment);
-})();
-
-var cellWriters = [];
-poolRows.forEach(function (tr) {
-  var cells = tr.children;
-  cellWriters.push({
-    ts: cells[0], id: cells[1], name: cells[2], dlc: cells[3], data: cells[4]
-  });
-});
-
-function makeRowSelect(tr) {
-  return function () {
-    if (poolRows.indexOf(tr) < 0) return;
-    poolRows.forEach(function (r) { r.classList.remove('selected'); });
-    tr.classList.add('selected');
-    var w = cellWriters[poolRows.indexOf(tr)];
-    selectedSeq = w.frame ? w.frame.seq : null;
-    if (w.frame) showDetail(w.frame);
-  };
-}
-
-// ---- producer ------------------------------------------------------------
-// The producer NEVER touches the DOM: it only pushes into the backlog
-// ring (in-memory, latest-wins). Measured lesson from the first
-// verification slice: committing inline from the producer degrades the
-// whole pipeline to ~1 000 rows/s at 20 000 msg/s — the commit path
-// owns its own cadence and budget.
-var producerTimer = null;
-var commitTimer = null;
-
-function pushBacklog(frame) {
-  if (backlog.length >= BACKLOG_CAP) { backlog.shift(); trimmed += 1; }
-  backlog.push(frame);
-}
-
-function startProducer() {
-  running = true;
-  startedAt = performance.now();
-  seq = 0;
-  backlog = [];
-  trimmed = 0;
-  var last = Date.now();
-  producerTimer = setInterval(function () {
-    var now = Date.now();
-    var elapsed = now - last;
-    last = now;
-    var count = Math.max(1, Math.round(rate * elapsed / 1000));
-    for (var i = 0; i < count; i++) {
-      seq += 1;
-      producedWindow += 1;
-      pushBacklog(makeFrame(seq, Math.round(performance.now() - startedAt)));
-    }
-  }, 16);
-  // Commit path: drains the backlog with a fixed per-tick budget. Above
-  // the ceiling the view SAMPLES (trimmed counts it); the ring is the
-  // source of truth the cursor can still query.
-  commitTimer = setInterval(function () {
-    if (viewPaused) return;
-    commitTicks += 1;
-    // Trim what this tick cannot take so the view stays on the newest;
-    // the count is the honest "the view sampled" number.
-    if (backlog.length > COMMIT_BUDGET) {
-      trimmed += backlog.length - COMMIT_BUDGET;
-      backlog.splice(0, backlog.length - COMMIT_BUDGET);
-    }
-    for (var i = 0; i < backlog.length; i++) commitRow(backlog[i]);
-    backlog = [];
-  }, COMMIT_MS);
-}
-
-function stopProducer() {
-  running = false;
-  viewPaused = false;
-  if (producerTimer) { clearInterval(producerTimer); producerTimer = null; }
-  if (commitTimer) { clearInterval(commitTimer); commitTimer = null; }
-}
-
-// ---- renderer: fixed pool, overwrite the oldest slot --------------------
-// No insertions after warm-up: data refresh cannot cause layout growth
-// (监控档: 数据刷新不引起跳动).
-function commitRow(frame) {
-  var w = cellWriters[poolCursor];
-  w.ts.textContent = frame.ts;
-  w.id.textContent = '0x' + frame.id.toString(16).toUpperCase().padStart(3, '0');
-  w.name.textContent = frame.name;
-  w.dlc.textContent = '8';
-  w.data.textContent = frame.bytes.map(function (b) {
-    return b.toString(16).toUpperCase().padStart(2, '0');
-  }).join(' ');
-  w.frame = frame;
-  poolCursor = (poolCursor + 1) % POOL;
-  renderedWindow += 1;
-}
-
-// Drain the backlog after unpausing: jump to the newest, count the skip.
-function drainBacklog() {
-  if (!backlog.length) return;
-  var take = backlog.splice(Math.max(0, backlog.length - POOL));
-  trimmed += backlog.length;
-  backlog = [];
-  take.forEach(commitRow);
-}
-
-// ---- detail panel ---------------------------------------------------------
-var detailPanel = document.getElementById('detailPanel');
-var detailGrid = document.getElementById('detailGrid');
-var detailTitle = document.getElementById('detailTitle');
-
-function showDetail(frame) {
-  detailTitle.textContent = '0x' + frame.id.toString(16).toUpperCase()
-    + ' — ' + frame.name;
-  var rows = [
-    ['Sequence', frame.seq],
-    ['Time', frame.ts + ' ms'],
-    ['DLC', '8'],
-    ['Data', frame.bytes.map(function (b) {
-      return b.toString(16).toUpperCase().padStart(2, '0');
-    }).join(' ')]
-  ];
-  Object.keys(frame.decode).forEach(function (k) {
-    rows.push([k, frame.decode[k]]);
-  });
-  detailGrid.innerHTML = '';
-  rows.forEach(function (pair) {
-    var kv = document.createElement('div');
-    kv.className = 'kv';
-    var k = document.createElement('div'); k.className = 'k'; k.textContent = pair[0];
-    var v = document.createElement('div'); v.className = 'v'; v.textContent = pair[1];
-    kv.appendChild(k); kv.appendChild(v);
-    detailGrid.appendChild(kv);
-  });
-  detailPanel.hidden = false;
-}
-
-document.getElementById('detailClose').addEventListener('click', function () {
-  detailPanel.hidden = true;
-  poolRows.forEach(function (r) { r.classList.remove('selected'); });
-  selectedSeq = null;
-});
-
-// ---- controls ------------------------------------------------------------
-var connectBtn = document.getElementById('connectBtn');
-var stopBtn = document.getElementById('stopBtn');
-var pauseBtn = document.getElementById('pauseBtn');
-var statusLine = document.getElementById('statusLine');
-
-document.getElementById('rate').addEventListener('change', function (e) {
-  rate = parseInt(e.target.value, 10);
-});
-
-connectBtn.addEventListener('click', function () {
-  stopProducer();
-  // Reset the pool view: clear cells so stale rows don't masquerade.
-  cellWriters.forEach(function (w) {
-    w.ts.textContent = ''; w.id.textContent = ''; w.name.textContent = '';
-    w.dlc.textContent = ''; w.data.textContent = ''; w.frame = null;
-  });
-  poolCursor = 0;
-  startProducer();
-  connectBtn.disabled = true;
-  stopBtn.disabled = false;
-  pauseBtn.disabled = false;
-  statusLine.textContent = 'Virtual bus running at ' + rate + ' msg/s (prototype pump).';
-});
-
-stopBtn.addEventListener('click', function () {
-  stopProducer();
-  drainBacklog();
-  connectBtn.disabled = false;
-  stopBtn.disabled = true;
-  pauseBtn.disabled = true;
-  pauseBtn.textContent = 'Pause view';
-  statusLine.textContent = 'Bus stopped; the trace keeps what it holds.';
-});
-
-pauseBtn.addEventListener('click', function () {
-  if (!running) return;
-  viewPaused = !viewPaused;
-  pauseBtn.textContent = viewPaused ? 'Resume view' : 'Pause view';
-  if (!viewPaused) drainBacklog();
-});
-
-// ---- 1 s metrics ---------------------------------------------------------
-setInterval(function () {
-  document.getElementById('mProduced').textContent = producedWindow;
-  document.getElementById('mRendered').textContent = renderedWindow;
-  document.getElementById('mBacklog').textContent = backlog.length;
-  document.getElementById('mTrimmed').textContent = trimmed;
-  document.getElementById('mTicks').textContent = commitTicks;
-  producedWindow = 0;
-  renderedWindow = 0;
-  commitTicks = 0;
-}, 1000);
-</script>
-</body>
+  <footer>
+    <span>Offline replay</span><span>CAN 1 · 500 kbit/s</span
+    ><span class="push">Space &nbsp; Play / pause</span
+    ><span>← → &nbsp; Step</span><span>/ &nbsp; Filter</span>
+  </footer>
+  <script src="capture.js"></script>
 </html>
