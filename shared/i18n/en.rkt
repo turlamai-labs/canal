@@ -14,6 +14,9 @@
 
    ;; ---- bus and trace phrases ----
    'bus-virtual-label "Virtual bus (in-process, synthetic traffic)"
+   'bus-socketcan-label "SocketCAN: ~a (Linux native)"
+   'phrase-connected-iface "Bus connected: ~a."
+   'err-iface "This bus interface is not available on this machine."
    'phrase-connected "Virtual bus running with the demo schedule."
    'phrase-stopped "Bus stopped. The trace keeps what it holds."
    'phrase-cleared "Trace cleared."

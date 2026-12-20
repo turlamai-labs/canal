@@ -40,6 +40,7 @@
          vbus-oldest-seq
          vbus-start!
          vbus-play-start!
+         vbus-register-thread!
          vbus-stop!
          vbus-running?)
 
@@ -176,6 +177,13 @@
               'nextSeq (vbus-next-seq b)))))
 
 ;; ---- wall-clock face ----------------------------------------------------------
+
+;; Register an externally-managed source thread (a transport reader, e.g.
+;; the SocketCAN loop): vbus-stop! reaps it exactly like the built-in
+;; generators, and vbus-running? reports the bus as live while it runs.
+(define (vbus-register-thread! b thd)
+  (call-with-semaphore (vbus-sema b)
+    (lambda () (set-vbus-threads! b (cons thd (vbus-threads b))))))
 
 ;; One thread per spec; the first tick lands one period after start.
 ;; Restartable: vbus-start! stops any running generators first.

@@ -40,6 +40,17 @@ jobs:
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 
+      # SocketCAN test leg: a real vcan interface (kernel module +
+      # link) so the socket legs of socketcan-test.rkt exercise the
+      # actual kernel path. macOS has no SocketCAN — those legs print
+      # one honest skip line there.
+      - name: Set up vcan (Linux only)
+        if: runner.os == 'Linux'
+        run: |
+          sudo modprobe vcan
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+
       - name: Engine tests
         run: raco test shared/engine/
 

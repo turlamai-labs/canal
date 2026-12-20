@@ -11,6 +11,22 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **SocketCAN leg — the Linux deep path**: raw CAN sockets through
+  Racket FFI over libc (no C shim; the shim story stays reserved for
+  vendor USB on macOS/Windows), classic frames hand-encoded 16 bytes
+  little-endian. A non-blocking reader thread feeds the same ring,
+  cursor and overflow accounting the virtual bus uses, registering
+  itself so `bus/stop` owns its lifecycle. Platform-honest by design:
+  the module compiles everywhere, `bus/interfaces` lists CAN rows only
+  where they exist, and a socketcan connect on a machine without the
+  interface answers the stable `err-iface` key — never a phantom row,
+  never a half-open bus. Contract: `api/bus/connect-iface` (appended
+  command — GLZ1 freezes existing signatures), SocketCAN row ids
+  `socketcan:canX`; the write path (stimulus) lands with P2. CI runs
+  the socket legs for real on the ubuntu matrix: `modprobe vcan` +
+  `vcan0` up, frames injected through a second socket, received and
+  decoded through the kernel; macOS prints one honest skip line.
+
 - **Log & replay (`canal.log/1`)**: the record/replay persistence face.
   One JSON object per line (header / frame / gap / footer); the footer is
   an integrity claim the reader cross-checks — a log that lies (or was

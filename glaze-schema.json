@@ -25,6 +25,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/bus/connect-iface"
+    },
+    {
+      "method": "POST",
       "path": "/api/bus/connect"
     },
     {
@@ -118,6 +122,30 @@
         "parameters": [
           {
             "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busConnectIface",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "interface",
             "type": {
               "kind": "scalar",
               "name": "String"

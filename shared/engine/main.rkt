@@ -29,6 +29,7 @@
          "dbcview.rkt"
          "frame.rkt"
          "log.rkt"
+         "socketcan.rkt"
          "updater.rkt")
 
 (provide api
@@ -171,6 +172,10 @@
              (set-box! recorder-box #f)
              (unbox (recorder-result rec)))))))
 
+;; The connected interface of the live session: "virtual" or a row id
+;; ("socketcan:can0"). The adapters face reports honest per-row state.
+(define current-interface-box (box "virtual"))
+
 ;; ---- schedule ----------------------------------------------------------------
 
 ;; The live schedule: DBC cycle times when the database declares them,
@@ -215,31 +220,94 @@
 
   ;; ---- bus ------------------------------------------------------------
 
+  ;; The adapter face: virtual (always) plus one honest row per CAN
+  ;; interface the machine actually has — SocketCAN names only exist on
+  ;; Linux; other platforms never see phantom rows.
   [(POST "api/bus/interfaces" #:returns GValue)
    (bus-interfaces [lang GString "en"])
    (let ([l (norm-lang lang)])
+     (define bus (session-bus (current)))
+     (define running (vbus-running? bus))
+     (define current-iface (unbox current-interface-box))
+     (define (row id kind label)
+       (hasheq 'id id
+               'kind kind
+               'label label
+               'connected (and running (equal? id current-iface) #t)))
      (hasheq 'ok #t
             'interfaces
-            (list (hasheq 'id "virtual"
-                          'kind "virtual"
-                          'label (s l 'bus-virtual-label)
-                          'connected (vbus-running? (session-bus (current)))))))]
+            (cons (row "virtual" "virtual" (s l 'bus-virtual-label))
+                  (for/list ([ifname (in-list (can-interfaces))])
+                    (row (string-append "socketcan:" ifname)
+                         "socketcan"
+                         (format (s l 'bus-socketcan-label) ifname))))))]
 
-  [(POST "api/bus/connect" #:returns GValue)
-   (bus-connect [lang GString "en"])
+  ;; Connect the bus with an explicit adapter row id (the evolution of
+  ;; bus/connect: GLZ1 freezes existing command signatures, so the
+  ;; interface parameter rides its own appended command). "virtual"
+  ;; connects the synthetic bus; a SocketCAN row id connects the real
+  ;; Linux interface — same ring, same cursor, same overflow accounting
+  ;; on both.
+  [(POST "api/bus/connect-iface" #:returns GValue)
+   (bus-connect-iface [lang GString "en"] [interface GString "virtual"])
    (guard (norm-lang lang)
      (lambda ()
        (define l (norm-lang lang))
        ;; NB: the local is `sess` — a local `s` would shadow the i18n
        ;; accessor used below (caught by the route test).
        (define sess (current))
-       (define sched (session-schedule sess))
        (define bus (session-bus sess))
        ;; Fresh session semantics: the ring (and its sequence) resets so
        ;; the trace starts from the connection, not before it. The
        ;; recorder must end first — its cursor belongs to the old
        ;; sequence (the response says whether that happened).
        (define rec-stats (stop-recorder-if-active!))
+       (vbus-stop! bus)
+       (vbus-clear! bus)
+       (cond
+         [(or (equal? interface "") (equal? interface "virtual"))
+          (set-box! current-interface-box "virtual")
+          (define sched (session-schedule sess))
+          (vbus-start! bus sched)
+          (hasheq 'ok #t
+                  'running #t
+                  'cleared #t
+                  'recording-stopped (and rec-stats #t)
+                  'interface "virtual"
+                  'schedule (schedule-describe sched)
+                  'phrase (s l 'phrase-connected)
+                  'stats (vbus-stats bus))]
+         [(regexp-match? #rx"^socketcan:" interface)
+          (define ifname (substring interface (string-length "socketcan:")))
+          (with-handlers
+              ([exn:fail?
+                (lambda (e) (raise-canal-error 'err-iface #:detail (exn-message e)))])
+            (socketcan-start! bus ifname))
+          (set-box! current-interface-box interface)
+          (hasheq 'ok #t
+                  'running #t
+                  'cleared #t
+                  'recording-stopped (and rec-stats #t)
+                  'interface interface
+                  'schedule '()
+                  'phrase (format (s l 'phrase-connected-iface) ifname)
+                  'stats (vbus-stats bus))]
+         [else (raise-canal-error 'err-iface
+                                  #:detail (format "unknown interface: ~a"
+                                                   interface))])))]
+
+  ;; The original virtual connect — unchanged signature (GLZ1 freezes it;
+  ;; the bootstrap query and every existing caller keep this face).
+  [(POST "api/bus/connect" #:returns GValue)
+   (bus-connect [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (current))
+       (define sched (session-schedule sess))
+       (define bus (session-bus sess))
+       (define rec-stats (stop-recorder-if-active!))
+       (set-box! current-interface-box "virtual")
        (vbus-clear! bus)
        (vbus-start! bus sched)
        (hasheq 'ok #t
@@ -577,6 +645,29 @@
         (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-dbc-parse #:detail (exn-message e)))])
           (load-dbc-text "bad" "THIS IS NOT A DBC")))))
     (check-equal? (hash-ref bad-parse 'error-key) 'err-dbc-parse)
+
+    ;; ---- interfaces & the SocketCAN face (platform-honest) -------------
+    ;; Off Linux: exactly one row (virtual) — never a phantom CAN row.
+    ;; A socketcan connect either runs (Linux with the interface) or
+    ;; surfaces the stable err-iface key; never a half-open bus.
+    (define ifaces (hash-ref (bus-interfaces "en") 'interfaces))
+    (check-true (pair? ifaces))
+    (check-equal? (hash-ref (first ifaces) 'kind) "virtual")
+    (check-true (hash-ref (bus-connect "en") 'ok))
+    ;; The appended command covers the same virtual face plus adapters.
+    (define vi (bus-connect-iface "en" "virtual"))
+    (check-true (hash-ref vi 'ok))
+    (check-equal? (hash-ref vi 'interface) "virtual")
+    (define sc (bus-connect-iface "en" "socketcan:vcan0"))
+    (cond
+      [(and (can-supported?) (directory-exists? "/sys/class/net/vcan0"))
+       (check-true (hash-ref sc 'ok))
+       (check-equal? (hash-ref sc 'interface) "socketcan:vcan0")
+       (check-true (hash-ref (bus-stop "en") 'ok))]
+      [else
+       (check-equal? (hash-ref sc 'error-key) 'err-iface)
+       (check-true (hash-ref sc 'blocked))])
+    (check-equal? (hash-ref (bus-connect-iface "en" "madeup") 'error-key) 'err-iface)
 
     ;; ---- record -> replay roundtrip through the routes -----------------
     ;; Record with an explicit path (the agent face — no dialog), stop,

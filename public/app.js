@@ -277,8 +277,21 @@ function adoptRunning(resp, phrase) {
   startCommit();
 }
 
+// The interface picker from the engine's own inventory — virtual always,
+// SocketCAN rows only where they exist (never a phantom row).
+function applyInterfaces(interfaces) {
+  var sel = $('ifaceSel');
+  sel.innerHTML = '';
+  (interfaces || []).forEach(function (row) {
+    var opt = document.createElement('option');
+    opt.value = row.id;
+    opt.textContent = row.label;
+    sel.appendChild(opt);
+  });
+}
+
 $('connectBtn').addEventListener('click', function () {
-  glaze.api.busConnect({ lang: lang })
+  glaze.api.busConnectIface({ lang: lang, interface: $('ifaceSel').value || 'virtual' })
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
       adoptRunning(resp, resp.phrase);
@@ -475,6 +488,7 @@ Promise.all([
   document.title = t('app-name');
   applyDbc(results[2]);
   var interfaces = results[3];
+  applyInterfaces(interfaces && interfaces.ok ? interfaces.interfaces : null);
   // A recorder left running (e.g. the window reopened) is honest state —
   // adopt it so the button and the status agree with the engine.
   var logState = results[4];

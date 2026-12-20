@@ -14,6 +14,9 @@
 
    ;; ---- 总线与 trace 短语 ----
    'bus-virtual-label "虚拟总线（进程内，合成流量）"
+   'bus-socketcan-label "SocketCAN：~a（Linux 原生）"
+   'phrase-connected-iface "总线已连接：~a。"
+   'err-iface "这台机器上没有可用的总线接口。"
    'phrase-connected "虚拟总线已按示例调度运行。"
    'phrase-stopped "总线已停止，trace 保留现有内容。"
    'phrase-cleared "已清空 trace。"
