@@ -53,6 +53,18 @@
     },
     {
       "method": "POST",
+      "path": "/api/restbus/shape"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bus/send-seq"
+    },
+    {
+      "method": "POST",
+      "path": "/api/seq/stop"
+    },
+    {
+      "method": "POST",
       "path": "/api/trace/poll"
     },
     {
@@ -286,6 +298,30 @@
       },
       {
         "errors": [],
+        "name": "busSendSeq",
+        "parameters": [
+          {
+            "name": "seq",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
         "name": "busStop",
         "parameters": [
           {
@@ -462,6 +498,65 @@
       },
       {
         "errors": [],
+        "name": "restbusShape",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "kind",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "offset",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "amplitude",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ticks",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
         "name": "restbusState",
         "parameters": [
           {
@@ -495,6 +590,23 @@
               "name": "Int64"
             }
           },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "seqStop",
+        "parameters": [
           {
             "name": "lang",
             "type": {

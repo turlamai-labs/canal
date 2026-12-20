@@ -206,6 +206,60 @@
                                          #f)))
          sp))))
 
+;; ---- waveform shaping (the restbus value face) ---------------------------
+;; Per-message shape descriptors: (cons id extended?) -> (list kind offset
+;; amplitude ticks). The payload hook is consulted LIVE on every emission
+;; (no restart, no clock jump — a shape change answers at the next tick),
+;; and a shaped value lands in the counter's byte lane (first 4 bytes,
+;; little endian) so DBC signals over those bytes see the waveform.
+;; Removing the descriptor returns the message to the counter default.
+(define restbus-shape-box (box (hash)))
+
+;; 2π without requiring racket/math (racket/base carries acos).
+(define shape-two-pi (* 2 (acos -1.0)))
+
+(define (shape-value desc k)
+  (define kind (first desc))
+  (define offset (second desc))
+  (define amplitude (third desc))
+  (define ticks (fourth desc))
+  (case kind
+    [(sine)
+     (inexact->exact (round (+ offset (* amplitude (sin (* shape-two-pi (/ k ticks)))))))]
+    [(ramp)
+     (+ offset (inexact->exact (round (* amplitude (/ (modulo (sub1 k) ticks) ticks)))))]
+    [(square)
+     (+ offset (if (even? (quotient (sub1 k) ticks)) amplitude 0))]
+    [(const) offset]
+    [else k]))
+
+(define (shape-payload desc k dlc)
+  (define b (make-bytes dlc 0))
+  (define v (shape-value desc k))
+  (for ([i (in-range 0 (min 4 dlc))])
+    (bytes-set! b i (bitwise-and (arithmetic-shift v (* -8 i)) #xFF)))
+  b)
+
+;; The hook every virtual generator runs under; a #f answer inside
+;; vbus-start! falls back to spec-payload (counter/const).
+(define (restbus-payload-hook sp k)
+  (define desc (hash-ref (unbox restbus-shape-box)
+                         (cons (spec-id sp) (spec-extended? sp)) #f))
+  (or (and desc (shape-payload desc k (spec-dlc sp)))
+      (spec-payload sp k)))
+
+;; ---- sequence stimulus ----------------------------------------------------
+;; One sequence sender at a time: a registered thread walking the entries
+;; (sleep the delay, then push or write), so bus/stop reaps it exactly
+;; like the generators and a new sequence replaces the running one.
+(define seq-box (box #f))   ; (list custodian thd) or #f
+
+(define (stop-seq-if-active!)
+  (define cur (unbox seq-box))
+  (when cur
+    (custodian-shutdown-all (first cur))
+    (set-box! seq-box #f)))
+
 ;; ---- schedule ----------------------------------------------------------------
 
 ;; The live schedule: DBC cycle times when the database declares them,
@@ -300,8 +354,9 @@
           (set-box! current-interface-box "virtual")
           (set-box! bus-mode-box 'virtual)
           (set-box! restbus-muted-box (hash))
+          (set-box! restbus-shape-box (hash))
           (define sched (session-schedule sess))
-          (vbus-start! bus sched)
+          (vbus-start! bus sched #:payload-hook restbus-payload-hook)
           (hasheq 'ok #t
                   'running #t
                   'cleared #t
@@ -319,6 +374,7 @@
           (set-box! current-interface-box interface)
           (set-box! bus-mode-box 'socketcan)
           (set-box! restbus-muted-box (hash))
+          (set-box! restbus-shape-box (hash))
           (hasheq 'ok #t
                   'running #t
                   'cleared #t
@@ -345,9 +401,10 @@
        (set-box! current-interface-box "virtual")
        (set-box! bus-mode-box 'virtual)
        (set-box! restbus-muted-box (hash))
+       (set-box! restbus-shape-box (hash))
        (socketcan-close-open! socketcan-fd-box)
        (vbus-clear! bus)
-       (vbus-start! bus sched)
+       (vbus-start! bus sched #:payload-hook restbus-payload-hook)
        (hasheq 'ok #t
                'running #t
                'cleared #t
@@ -482,6 +539,11 @@
                        'on (not (hash-ref muted
                                            (cons (spec-id sp) (spec-extended? sp))
                                            #f))
+                       'shape (let ([desc (hash-ref (unbox restbus-shape-box)
+                                                    (cons (spec-id sp)
+                                                          (spec-extended? sp))
+                                                    #f)])
+                                (if desc (format "~a" (first desc)) "counter"))
                        'signals (if db
                                     (session-signal-names db (spec-id sp)
                                                            (spec-extended? sp))
@@ -507,7 +569,8 @@
                      (hash-remove (unbox restbus-muted-box) key)
                      (hash-set (unbox restbus-muted-box) key #t)))
        (when (eq? (unbox bus-mode-box) 'virtual)
-         (vbus-start! bus (filtered-schedule sess) #:preserve-clock? #t))
+         (vbus-start! bus (filtered-schedule sess) #:preserve-clock? #t
+                      #:payload-hook restbus-payload-hook))
        (define name
          (or (for/first ([sp (in-list (schedule-specs (session-schedule sess)))]
                          #:when (and (= (spec-id sp) id)
@@ -522,6 +585,138 @@
                'phrase (format (s l 'phrase-restbus-toggled)
                                name
                                (s l (if muted? 'rb-on 'rb-off))))))]
+
+  ;; Shape one message's values: counter (the honest default), const,
+  ;; sine, ramp or square. The hook answers LIVE on the next emission —
+  ;; no restart, no clock jump; the value lands in the counter's byte
+  ;; lane so signals over those bytes see the waveform. `counter`
+  ;; removes the descriptor entirely.
+  [(POST "api/restbus/shape" #:returns GValue)
+   (restbus-shape [id GInt64] [ext GInt64 0] [kind GString "counter"]
+                  [offset GInt64 0] [amplitude GInt64 100]
+                  [ticks GInt64 20] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (current))
+       (define extended? (> ext 0))
+       (define key (cons id extended?))
+       (define shaped
+         (cond
+           [(equal? kind "sine") 'sine]
+           [(equal? kind "ramp") 'ramp]
+           [(equal? kind "square") 'square]
+           [(equal? kind "const") 'const]
+           [(equal? kind "counter") 'counter]
+           [else (raise-canal-error 'err-bad-shape)]))
+       (cond
+         [(eq? shaped 'counter)
+          (set-box! restbus-shape-box
+                    (hash-remove (unbox restbus-shape-box) key))]
+         [else
+          (unless (> ticks 0) (raise-canal-error 'err-bad-shape))
+          (set-box! restbus-shape-box
+                    (hash-set (unbox restbus-shape-box) key
+                              (list shaped offset amplitude ticks)))])
+       (define name
+         (or (for/first ([sp (in-list (schedule-specs (session-schedule sess)))]
+                         #:when (and (= (spec-id sp) id)
+                                     (eq? (spec-extended? sp) extended?)))
+               (spec-name sp))
+             (format "0x~x" id)))
+       (hasheq 'ok #t
+               'id id 'ext extended?
+               'shape (if (eq? shaped 'counter) "counter" kind)
+               'offset offset 'amplitude amplitude 'ticks ticks
+               'phrase (format (s l 'phrase-shaped)
+                               name
+                               (if (eq? shaped 'counter)
+                                   (s l 'shape-counter)
+                                   kind)))))]
+
+  ;; ---- sequence stimulus --------------------------------------------------
+  ;; Send a frame sequence (the scripted stimulus face): entries of
+  ;; {id, ext, data, delayMs, fd?, brs?} walked by one registered thread
+  ;; — sleep the delay, then push (virtual) or write (socketcan). A new
+  ;; sequence replaces the running one; bus/stop reaps it like any
+  ;; generator. Validated all-or-nothing: a bad entry sends nothing.
+  [(POST "api/bus/send-seq" #:returns GValue)
+   (bus-send-seq [seq GValue] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define bus (session-bus (current)))
+       (unless (vbus-running? bus) (raise-canal-error 'err-not-running))
+       (unless (and (list? seq) (pair? seq))
+         (raise-canal-error 'err-bad-seq))
+       (define entries
+         (for/list ([e (in-list seq)])
+           (unless (hash? e) (raise-canal-error 'err-bad-seq))
+           (define id (hash-ref e 'id #f))
+           (define ext (hash-ref e 'ext 0))
+           (define data (hash-ref e 'data ""))
+           (define delay (hash-ref e 'delayMs 0))
+           (define fd? (and (hash-ref e 'fd #f) #t))
+           (define brs? (and (hash-ref e 'brs #f) #t))
+           (unless (exact-integer? id) (raise-canal-error 'err-bad-seq))
+           (define extended? (> ext 0))
+           (when (> id (if extended? #x1FFFFFFF #x7FF))
+             (raise-canal-error 'err-bad-id))
+           (unless (and (exact-integer? delay) (>= delay 0))
+             (raise-canal-error 'err-bad-seq))
+           (define payload (hex->bytes data))
+           (unless payload (raise-canal-error 'err-bad-hex))
+           (when (> (bytes-length payload) (if fd? 64 8))
+             (raise-canal-error (if fd? 'err-bad-dlc-fd 'err-bad-dlc)))
+           (list id extended? payload (exact->inexact (/ delay 1000.0))
+                 fd? brs?)))
+       (stop-seq-if-active!)
+       (define fd-at-start (unbox socketcan-fd-box))
+       (define socketcan-at-start
+         (and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
+              fd-at-start))
+       (define cust (make-custodian))
+       (define thd
+         (parameterize ([current-custodian cust])
+           (thread
+            (lambda ()
+              (for ([e (in-list entries)])
+                (define id (first e))
+                (define extended? (second e))
+                (define payload (third e))
+                (define delay (fourth e))
+                (define fd? (fifth e))
+                (define brs? (sixth e))
+                (sleep delay)
+                (if socketcan-at-start
+                    (socketcan-send! fd-at-start id payload
+                                     #:extended? extended? #:fd? fd?
+                                     #:brs brs?)
+                    (vbus-push! bus id payload
+                                #:extended? extended?
+                                #:ts (- (current-inexact-milliseconds)
+                                        (vbus-started-at bus))
+                                #:kind (if fd? 'fd 'classic)
+                                #:brs (and fd? brs?))))))))
+       (vbus-register-thread! bus thd cust)
+       (set-box! seq-box (list cust thd))
+       (hasheq 'ok #t
+               'count (length entries)
+               'running #t
+               'phrase (format (s l 'phrase-seq-started)
+                               (length entries)))))]
+
+  [(POST "api/seq/stop" #:returns GValue)
+   (seq-stop [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define was-running (and (unbox seq-box) #t))
+       (stop-seq-if-active!)
+       (hasheq 'ok #t
+               'running #f
+               'was-running was-running
+               'phrase (s l 'phrase-seq-stopped))))]
 
   ;; ---- trace ----------------------------------------------------------
 
@@ -1088,6 +1283,85 @@
     (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
     (define rs2 (restbus-state "en"))
     (check-true (andmap (lambda (m) (hash-ref m 'on)) (hash-ref rs2 'messages)))
+    (vbus-stop! rb-bus)
+
+    ;; ---- waveform shaping: the live payload hook -----------------------
+    ;; Shaping answers at the NEXT emission — no restart, no clock jump.
+    ;; Ramp is exact arithmetic: over any 11 consecutive emissions of a
+    ;; ticks=10 ramp the values cover 100..150 by 5 and return to 100.
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (define-values (sh0 sh-cur0 _sh0) (vbus-poll rb-bus 0 500))
+    (check-true (hash-ref (restbus-shape 202 0 "ramp" 100 50 10 "en") 'ok))
+    (sleep 0.65)   ; ~13 emissions of the 50 ms message
+    (define-values (sh1 sh-cur1 _sh1) (vbus-poll rb-bus sh-cur0 500))
+    (define ramp-frames (filter (lambda (f) (= (frame-id f) 202)) sh1))
+    (check-true (>= (length ramp-frames) 10))
+    (define ramp-vals
+      (map (lambda (f) (bytes-ref (frame-data f) 0)) ramp-frames))
+    (check-true (andmap (lambda (v) (and (>= v 100) (<= v 145))) ramp-vals))
+    ;; (k-1) mod 10 walks 0..9: the offset and the ramp's top both land.
+    (check-true (if (and (member 100 ramp-vals) (member 145 ramp-vals)) #t #f))
+    ;; Sine smoke: bounded, visibly moving.
+    (check-true (hash-ref (restbus-shape 202 0 "sine" 100 50 10 "en") 'ok))
+    (sleep 0.65)
+    (define-values (sh2 sh-cur2 _sh2) (vbus-poll rb-bus sh-cur1 500))
+    (define sine-vals
+      (map (lambda (f) (bytes-ref (frame-data f) 0))
+           (filter (lambda (f) (= (frame-id f) 202)) sh2)))
+    (check-true (andmap (lambda (v) (and (>= v 50) (<= v 150))) sine-vals))
+    (check-true (< 1 (length (remove-duplicates sine-vals))))
+    ;; `counter` removes the descriptor: the honest default returns.
+    (check-equal? (hash-ref (restbus-shape 202 0 "counter" 0 0 0 "en") 'shape)
+                  "counter")
+    (sleep 0.30)
+    (define-values (sh3 _sh3c _sh3) (vbus-poll rb-bus sh-cur2 500))
+    (define back-vals
+      (map (lambda (f) (bytes-ref (frame-data f) 0))
+           (filter (lambda (f) (= (frame-id f) 202)) sh3)))
+    (check-true (pair? back-vals))
+    (check-true (andmap (lambda (v) (<= v 60)) back-vals))
+    ;; Stable keys: an unknown waveform or ticks <= 0 is refused.
+    (check-equal? (hash-ref (restbus-shape 202 0 "triangle" 0 0 5 "en") 'error-key)
+                  'err-bad-shape)
+    (check-equal? (hash-ref (restbus-shape 202 0 "sine" 0 0 0 "en") 'error-key)
+                  'err-bad-shape)
+    ;; The state face carries the current shape.
+    (define rs3 (restbus-state "en"))
+    (check-true (andmap (lambda (m) (equal? (hash-ref m 'shape) "counter"))
+                        (hash-ref rs3 'messages)))
+
+    ;; ---- sequence stimulus ----------------------------------------------
+    (define-values (sq0 sq-cur0 _sq0) (vbus-poll rb-bus 0 500))
+    (define seq-res
+      (bus-send-seq
+       (list (hasheq 'id #x301 'ext 0 'data "11" 'delayMs 0)
+             (hasheq 'id #x302 'ext 0 'data "22" 'delayMs 60))
+       "en"))
+    (check-true (hash-ref seq-res 'ok))
+    (check-equal? (hash-ref seq-res 'count) 2)
+    (sleep 0.25)
+    (define-values (sq1 _sq1c _sq1) (vbus-poll rb-bus sq-cur0 500))
+    (define sq-frames
+      (filter (lambda (f) (or (= (frame-id f) #x301) (= (frame-id f) #x302)))
+              sq1))
+    (check-equal? (map frame-id sq-frames) (list #x301 #x302))
+    (check-true (>= (- (frame-ts (second sq-frames)) (frame-ts (first sq-frames)))
+                    40))
+    ;; All-or-nothing: a bad entry sends nothing, and stop is honest.
+    (check-equal? (hash-ref (bus-send-seq
+                             (list (hasheq 'id 1 'ext 0 'data "XYZ" 'delayMs 0))
+                             "en")
+                            'error-key)
+                  'err-bad-hex)
+    (check-equal? (hash-ref (bus-send-seq '() "en") 'error-key) 'err-bad-seq)
+    (check-true (hash-ref (seq-stop "en") 'ok))
+    ;; A stopped bus is honest about sequences too.
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    (check-equal? (hash-ref (bus-send-seq
+                             (list (hasheq 'id 1 'ext 0 'data "11" 'delayMs 0))
+                             "en")
+                            'error-key)
+                  'err-not-running)
     (vbus-stop! rb-bus)
 
     (delete-directory/files log-dir)

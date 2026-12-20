@@ -34,6 +34,8 @@
    'phrase-replay-started "回放日志：~a 帧。"
    'phrase-sent "帧 ~a 已发送（~a 字节）。"
    'phrase-restbus-toggled "报文 ~a：~a。"
+   'phrase-shaped "报文 ~a：~a 波形。"
+   'shape-counter "counter"
    'rb-on "发送中"
    'rb-off "已静默"
    'rb-note-virtual "静默保留环与时钟，仅该 id 停发。"
@@ -118,4 +120,8 @@
    'err-not-running "总线未运行——请先连接。"
    'err-bad-id "id 超出帧格式（11 位，或 29 位扩展）。"
    'err-bad-dlc "经典 CAN 最多 8 字节。"
-   'err-bad-dlc-fd "CAN FD 最多 64 字节。"))
+   'err-bad-dlc-fd "CAN FD 最多 64 字节。"
+   'err-bad-shape "波形必须是 counter、const、sine、ramp、square 之一（ticks > 0）。"
+   'err-bad-seq "序列是非空的帧条目列表（id、ext、data、delayMs）。"
+   'phrase-seq-started "序列已启动：~a 帧。"
+   'phrase-seq-stopped "序列已停止。"))

@@ -768,6 +768,10 @@ function refreshRestbus() {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 }
 
+// The waveform kinds the engine's restbus/shape route accepts; the
+// labels are technical terms shared by both locales.
+var SHAPE_KINDS = ['counter', 'const', 'sine', 'ramp', 'square'];
+
 function renderRestbus(resp) {
   rbDriving = resp.driving || 'idle';
   $('simRestbusNote').textContent = (rbDriving === 'virtual')
@@ -781,27 +785,55 @@ function renderRestbus(resp) {
     var row = rbRows[key];
     if (!row) {
       var tr = document.createElement('tr');
-      for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
+      for (var c = 0; c < 6; c++) tr.appendChild(document.createElement('td'));
       tbody.appendChild(tr);
+      var shape = document.createElement('select');
+      SHAPE_KINDS.forEach(function (k) {
+        var opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = k;
+        shape.appendChild(opt);
+      });
+      shape.addEventListener('change', makeRbShape(m.id, m.ext));
+      tr.children[4].appendChild(shape);
       var btn = document.createElement('button');
-      tr.children[4].appendChild(btn);
+      tr.children[5].appendChild(btn);
       btn.addEventListener('click', makeRbToggle(m.id, m.ext));
       row = rbRows[key] =
         { tr: tr, id: tr.children[0], name: tr.children[1],
-          period: tr.children[2], state: tr.children[3], btn: btn,
-          mid: m.id, mext: m.ext };
+          period: tr.children[2], state: tr.children[3],
+          shape: shape, btn: btn, mid: m.id, mext: m.ext };
     }
     row.id.textContent = idText(m.id, m.ext);
     row.name.textContent = m.name || '';
     row.period.textContent = m.periodMs + ' ms';
     row.state.textContent = t(m.on ? 'rb-on' : 'rb-off');
     row.state.className = m.on ? 'state connected' : 'state';
+    row.shape.value = m.shape || 'counter';
+    row.shape.disabled = (rbDriving !== 'virtual');
     row.btn.textContent = t(m.on ? 'btn-mute' : 'btn-unmute');
     row.btn.disabled = (rbDriving !== 'virtual');
   });
   Object.keys(rbRows).forEach(function (k) {
     if (!seen[k]) { rbRows[k].tr.remove(); delete rbRows[k]; }
   });
+}
+
+// The waveform picker: the engine applies it at the NEXT emission —
+// no restart, no clock jump (the honest default `counter` removes
+// the descriptor).
+function makeRbShape(id, ext) {
+  return function () {
+    glaze.api.restbusShape({
+      id: id, ext: ext ? 1 : 0, kind: this.value,
+      offset: 0, amplitude: 100, ticks: 20, lang: lang
+    })
+      .then(function (resp) {
+        if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+        setStatus(resp.phrase);
+      })
+      .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+  };
 }
 
 // The toggle handler closes over the id; the row refresh reads the

@@ -11,6 +11,17 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **波形整形与序列刺激（P2 仿真收尾）**: restbus 的值面与脚本化激励。
+  `api/restbus/shape`（追加命令）：逐报文波形——counter（诚实默认，移除描
+  述符）、const、sine、ramp、square，参数 offset/amplitude/ticks；经
+  `vbus-start!` 的 `#:payload-hook` **每次发射时活查询**——不重启、不跳
+  时钟，下一拍即生效；整形值落 counter 同字节道（前 4 字节 LE），DBC 信
+  号即见波形；连接面重置整形集（fresh-session 语义）。`api/bus/send-seq`
+  + `api/seq/stop`（追加命令）：帧序列 {id, ext, data, delayMs, fd?,
+  brs?} 由一个注册线程行走（先验证后发送——坏条目全或无、绝不半发；
+  新序列替换旧序列；bus/stop 照常回收）。Simulate 视图 restbus 表加
+  Waveform 下拉。306 测试绿；schema 收编三个追加命令、无 breaking。
+
 - **CAN FD 全链（P1.5，产品纪律下的第一片）**: classic 与 FD 同一帧模型
   —— `kind`('classic/'fd) + BRS/ESI 标志贯穿环、游标、最新帧面、日志
   与 trace。SocketCAN 套接字统一开 `CAN_RAW_FD_FRAMES`：canfd_frame

@@ -227,7 +227,12 @@
 ;; #:preserve-clock? keeps the relative clock counting across a restart
 ;; while the bus is already running (the restbus toggle semantics: the
 ;; trace's time column stays monotone when the schedule changes).
-(define (vbus-start! b schedule #:preserve-clock? [preserve-clock? #f])
+;; #:payload-hook overrides payload generation PER EMISSION: the hook
+;; (spec k -> bytes) is consulted live on every tick, so shaping state
+;; changes take effect without restarting anything (the restbus
+;; waveform face). #f answers fall back to spec-payload.
+(define (vbus-start! b schedule #:preserve-clock? [preserve-clock? #f]
+                     #:payload-hook [hook #f])
   (define was-running (vbus-running? b))
   (vbus-stop! b)
   (define started
@@ -236,6 +241,8 @@
         (current-inexact-milliseconds)))
   (call-with-semaphore (vbus-sema b)
     (lambda () (set-vbus-started-at! b started)))
+  (define (payload-for s k)
+    (or (and hook (hook s k)) (spec-payload s k)))
   (define cust (make-custodian))
   (define threads
     (parameterize ([current-custodian cust])
@@ -246,7 +253,7 @@
              (define due (+ started (* k (spec-period-ms s))))
              (define now (current-inexact-milliseconds))
              (when (< now due) (sleep (/ (- due now) 1000.0)))
-             (vbus-push! b (spec-id s) (spec-payload s k)
+             (vbus-push! b (spec-id s) (payload-for s k)
                          #:extended? (spec-extended? s)
                          #:ts (- (current-inexact-milliseconds) started))
              (loop (add1 k))))))))

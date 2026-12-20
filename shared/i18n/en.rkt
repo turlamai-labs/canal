@@ -34,6 +34,8 @@
    'phrase-replay-started "Replaying log: ~a frames."
    'phrase-sent "Frame ~a sent (~a bytes)."
    'phrase-restbus-toggled "Message ~a: ~a."
+   'phrase-shaped "Message ~a: ~a waveform."
+   'shape-counter "counter"
    'rb-on "sending"
    'rb-off "muted"
    'rb-note-virtual "Muting keeps the ring and the clock; only the muted id goes quiet."
@@ -118,4 +120,8 @@
    'err-not-running "The bus is not running — connect first."
    'err-bad-id "The id does not fit the frame format (11-bit, or 29-bit extended)."
    'err-bad-dlc "Classic CAN carries at most 8 bytes."
-   'err-bad-dlc-fd "CAN FD carries at most 64 bytes."))
+   'err-bad-dlc-fd "CAN FD carries at most 64 bytes."
+   'err-bad-shape "The waveform is one of: counter, const, sine, ramp, square (ticks > 0)."
+   'err-bad-seq "A sequence is a non-empty list of entries (id, ext, data, delayMs)."
+   'phrase-seq-started "Sequence started: ~a frames."
+   'phrase-seq-stopped "Sequence stopped."))
