@@ -38,6 +38,7 @@
          vbus-latest
          vbus-clear!
          vbus-stats
+         vbus-counts
          vbus-oldest-seq
          vbus-start!
          vbus-play-start!
@@ -199,6 +200,39 @@
               'capacity (vbus-cap b)
               'oldestSeq (vbus-oldest-seq b)
               'nextSeq (vbus-next-seq b)))))
+
+;; Per-id statistics over the newest `scan` retained entries — the
+;; statistics face. Returns (values rows total span-ms): rows is an
+;; equal-hash of (cons id extended?) -> (list count bits) where bits is
+;; the estimated on-wire size (classic ~47 overhead bits + 8 per data
+;; byte; FD ~67 + 8 — estimates, the caller says so); total is the
+;; frames scanned; span-ms is the covered ts distance (the rate and
+;; load denominators).
+(define (vbus-counts b [scan 1024])
+  (call-with-semaphore (vbus-sema b)
+    (lambda ()
+      (define count (vbus-count b))
+      (define n (min scan count))
+      (define rows (make-hash))
+      (define oldest-ts #f)
+      (define newest-ts #f)
+      (for ([i (in-range 0 n)])
+        (define idx (modulo (+ (vbus-head b) (- count 1 i)) (vbus-cap b)))
+        (define f (vector-ref (vbus-vec b) idx))
+        (define key (cons (frame-id f) (frame-extended? f)))
+        (define bits
+         (+ (if (eq? (frame-kind f) 'fd) 67 47) (* 8 (frame-dlc f))))
+        (define row (hash-ref rows key (list 0 0)))
+        (hash-set! rows key
+                   (list (add1 (first row)) (+ bits (second row))))
+        (when (or (not oldest-ts) (< (frame-ts f) oldest-ts))
+          (set! oldest-ts (frame-ts f)))
+        (when (or (not newest-ts) (> (frame-ts f) newest-ts))
+          (set! newest-ts (frame-ts f))))
+      (values rows n
+              (if (and oldest-ts newest-ts)
+                  (max 0 (- newest-ts oldest-ts))
+                  0)))))
 
 ;; ---- wall-clock face ----------------------------------------------------------
 

@@ -43,6 +43,10 @@ var commitTicks = 0;
 var lastStats = null;      // the engine stats object rides every poll
 var lastBusPushed = 0;     // engine stats.pushed at the last metric tick
 var idNames = {};          // "id|ext" -> DBC message name (from the schedule)
+var filterQ = '';          // display filter substring (id/name/hex)
+var filtered = 0;          // display-filtered frames (the ring is the truth)
+var statsTimer = null;
+var statRows = {};          // "id|ext" -> pooled statistics row
 var pollTimer = null;
 var commitTimer = null;
 
@@ -147,9 +151,25 @@ function startCommit() {
     if (viewPaused) return;
     commitTicks += 1;
     var take = Math.min(backlog.length, COMMIT_BUDGET);
-    for (var i = 0; i < take; i++) commitRow(backlog[i]);
+    for (var i = 0; i < take; i++) {
+      var f = backlog[i];
+      if (frameMatches(f)) commitRow(f);
+      else filtered += 1;
+    }
     if (take) backlog.splice(0, take);
   }, COMMIT_MS);
+}
+
+// Display filter: a substring over the rendered id, the message name
+// and the data hex. The engine ring, the recorder and the statistics
+// are untouched — this is what the EYE sees, and `filtered` counts
+// every frame the filter swallowed (never silent).
+function frameMatches(f) {
+  if (!filterQ) return true;
+  var hay = (idText(f.id, f.ext) + ' '
+             + (idNames[f.id + '|' + (f.ext ? 1 : 0)] || '') + ' '
+             + (f.data || '')).toLowerCase();
+  return hay.indexOf(filterQ) >= 0;
 }
 
 function commitRow(f) {
@@ -252,6 +272,7 @@ function wipePool() {
 function resetMetrics() {
   backlog = [];
   trimmed = 0;
+  filtered = 0;
   skippedTotal = 0;
   samplingNoted = false;
   renderedWindow = 0;
@@ -415,6 +436,71 @@ $('openBtn').addEventListener('click', function () {
 $('detailClose').addEventListener('click', function () {
   $('detailPanel').hidden = true;
   poolRows.forEach(function (r) { r.classList.remove('selected'); });
+});
+
+// ---- statistics panel ---------------------------------------------------------
+// Per-message rates over the engine's ring window and an estimated
+// bus load — one truth (api/trace/stats over the ring), refreshed at
+// 1 Hz while the panel is open.
+function refreshStats() {
+  glaze.api.traceStats({ bitrate: 500000, lang: lang })
+    .then(renderStats)
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+}
+
+function renderStats(resp) {
+  if (!resp.ok) return;
+  $('statsLoad').textContent =
+    Math.round(resp.framesPerSecond) + ' f/s · '
+    + resp.loadPercent.toFixed(2) + '% · '
+    + t('stats-bitrate') + ' ' + (resp.bitrate / 1000) + 'k'
+    + ' · ' + Math.round(resp.windowMs) + ' ms ' + t('lbl-count');
+  var tbody = $('statsBody');
+  var seen = {};
+  (resp.ids || []).forEach(function (m) {
+    var key = m.id + '|' + (m.ext ? 1 : 0);
+    seen[key] = true;
+    var row = statRows[key];
+    if (!row) {
+      var tr = document.createElement('tr');
+      for (var c = 0; c < 5; c++) tr.appendChild(document.createElement('td'));
+      tbody.appendChild(tr);
+      row = statRows[key] =
+        { tr: tr, id: tr.children[0], name: tr.children[1],
+          count: tr.children[2], rate: tr.children[3], bits: tr.children[4] };
+    }
+    row.id.textContent = idText(m.id, m.ext);
+    row.name.textContent = m.name || '';
+    row.count.textContent = m.count;
+    row.rate.textContent = m.perSecond.toFixed(1) + '/s';
+    row.bits.textContent = Math.round(m.bitsPerSecond);
+  });
+  Object.keys(statRows).forEach(function (k) {
+    if (!seen[k]) { statRows[k].tr.remove(); delete statRows[k]; }
+  });
+}
+
+function setStatsPanel(open) {
+  $('statsPanel').hidden = !open;
+  if (open) {
+    refreshStats();
+    if (!statsTimer) statsTimer = setInterval(refreshStats, 1000);
+  } else if (statsTimer) {
+    clearInterval(statsTimer);
+    statsTimer = null;
+  }
+}
+
+$('statsBtn').addEventListener('click', function () {
+  setStatsPanel($('statsPanel').hidden);
+});
+$('statsClose').addEventListener('click', function () {
+  setStatsPanel(false);
+});
+
+// The display filter: live substring over id / name / data hex.
+$('traceFilter').addEventListener('input', function () {
+  filterQ = this.value.trim().toLowerCase();
 });
 
 // ---- database state ---------------------------------------------------------
@@ -1040,6 +1126,14 @@ Promise.all([
   $('lblSkipped').textContent = t('lbl-skipped');
   $('lblTrimmed').textContent = t('lbl-trimmed');
   $('lblRing').textContent = t('lbl-ring');
+  $('lblFiltered').textContent = t('lbl-filtered');
+  $('statsBtn').textContent = t('btn-stats');
+  $('statsHead').textContent = t('stats-head');
+  $('statsNote').textContent = t('stats-note');
+  $('lblCount').textContent = t('lbl-count');
+  $('lblRate').textContent = t('lbl-rate');
+  $('lblBits').textContent = t('lbl-bits');
+  $('traceFilter').placeholder = t('hint-filter');
   $('sigHead').textContent = t('sig-head');
   $('adaptersHead').textContent = t('ad-iface-head');
   $('adDbcHead').textContent = t('ad-dbc-head');
@@ -1082,6 +1176,7 @@ setInterval(function () {
   $('mCommit').textContent = commitTicks;
   $('mSkipped').textContent = skippedTotal;
   $('mTrimmed').textContent = trimmed;
+  $('mFiltered').textContent = filtered;
   renderedWindow = 0;
   commitTicks = 0;
 }, 1000);

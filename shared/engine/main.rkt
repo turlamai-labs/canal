@@ -39,7 +39,32 @@
          load-sample-dbc
          ;; read face for acceptance scripts (verify.rkt): the live session
          current
-         (struct-out session))
+         (struct-out session)
+         ;; route procedures — the MCP server drives the same faces the GUI
+         ;; drives (one engine, one truth; agents never get a parallel API)
+         bus-connect-iface
+         bus-stop
+         bus-interfaces
+         bus-send
+         bus-send-fd
+         bus-send-seq
+         seq-stop
+         trace-poll
+         trace-stats
+         trace-clear
+         trace-decode
+         trace-encode
+         signals-live
+         restbus-state
+         restbus-toggle
+         restbus-shape
+         log-record-start
+         log-record-stop
+         log-state
+         replay-start
+         dbc-load-sample
+         dbc-open-path
+         dbc-state)
 
 (define canal-app-id "com.turlamai.canal")
 (define app-version "0.1.0")
@@ -750,6 +775,37 @@
                'recording-stopped (and rec-stats #t)
                'phrase (s l 'phrase-cleared))))]
 
+  ;; Per-message rates and an estimated bus load at the declared
+  ;; bitrate — a load ESTIMATE, said as one: frame overhead ~47/67
+  ;; bits + 8 per data byte, no bit-stuffing model. Counted over the
+  ;; newest 1024 retained frames (the ring is the truth).
+  [(POST "api/trace/stats" #:returns GValue)
+   (trace-stats [bitrate GInt64 500000] [lang GString "en"])
+   (let ()
+     (define sess (current))
+     (define bus (session-bus sess))
+     (define-values (rows total span-ms) (vbus-counts bus))
+     (define span-s (/ (max span-ms 1) 1000.0))
+     (define total-bits (for/sum ([(k v) (in-hash rows)]) (second v)))
+     (define load
+       (if (> bitrate 0) (* 100.0 (/ (/ total-bits span-s) bitrate)) 0.0))
+     (define names
+       (for/hash ([sp (in-list (schedule-specs (session-schedule sess)))])
+         (values (cons (spec-id sp) (spec-extended? sp)) (spec-name sp))))
+     (hasheq 'ok #t
+             'bitrate bitrate
+             'windowMs (inexact->exact (round span-ms))
+             'frames total
+             'framesPerSecond (/ total span-s)
+             'loadPercent load
+             'ids (for/list ([(k v) (in-hash rows)])
+                    (hasheq 'id (car k)
+                            'ext (cdr k)
+                            'name (hash-ref names k #f)
+                            'count (first v)
+                            'perSecond (/ (first v) span-s)
+                            'bitsPerSecond (/ (second v) span-s)))))]
+
   ;; ---- dbc ------------------------------------------------------------
 
   [(POST "api/dbc/state" #:returns GValue)
@@ -790,6 +846,26 @@
        (define db
          (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-dbc-parse #:detail (exn-message e)))])
            (load-sample-dbc)))
+       (update! (lambda (s) (session (session-bus s) db)))
+       (hasheq 'ok #t
+               'phrase (s l 'phrase-dbc-loaded)
+               'dbc (session-summary db))))]
+
+  ;; The explicit-path DBC face — the agent/CLI/MCP twin of dbc/open
+  ;; (no dialog; a bad path or bad text answers the stable key).
+  [(POST "api/dbc/open-path" #:returns GValue)
+   (dbc-open-path [path GString] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (unless (and (positive? (string-length path)) (file-exists? path))
+         (raise-canal-error 'err-dbc-path #:detail path))
+       (define data
+         (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-dbc-parse #:detail (exn-message e)))])
+           (file->bytes path)))
+       (define db
+         (with-handlers ([exn:fail? (lambda (e) (raise-canal-error 'err-dbc-parse #:detail (exn-message e)))])
+           (load-dbc-bytes (path->string (file-name-from-path path)) data)))
        (update! (lambda (s) (session (session-bus s) db)))
        (hasheq 'ok #t
                'phrase (s l 'phrase-dbc-loaded)
@@ -1362,6 +1438,34 @@
                              "en")
                             'error-key)
                   'err-not-running)
+    (vbus-stop! rb-bus)
+
+    ;; ---- statistics: the ring is the truth -------------------------------
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (sleep 0.35)
+    (define ts0 (trace-stats 500000 "en"))
+    (check-true (hash-ref ts0 'ok))
+    (check-true (>= (hash-ref ts0 'frames) 8))
+    (check-true (>= (hash-ref ts0 'framesPerSecond) 10))
+    (check-true (> (hash-ref ts0 'loadPercent) 0))
+    (check-true (< (hash-ref ts0 'loadPercent) 50))
+    (define ts-ids (hash-ref ts0 'ids))
+    (check-true (pair? ts-ids))
+    (define ts-row-202
+      (findf (lambda (m) (= (hash-ref m 'id) 202)) ts-ids))
+    (check-true (and ts-row-202 #t))
+    (check-equal? (hash-ref ts-row-202 'name) "VehicleSpeed")
+    (check-true (>= (hash-ref ts-row-202 'count) 3))
+    ;; A zero bitrate answers load 0 (no division by zero).
+    (check-equal? (hash-ref (trace-stats 0 "en") 'loadPercent) 0.0)
+
+    ;; ---- explicit-path DBC face (the agent twin of dbc/open) -------------
+    (define dbp (dbc-open-path (path->string demo-dbc-path) "en"))
+    (check-true (hash-ref dbp 'ok))
+    (check-true (hash-ref (hash-ref dbp 'dbc) 'loaded))
+    (check-equal? (hash-ref (hash-ref dbp 'dbc) 'name) "demo.dbc")
+    (check-equal? (hash-ref (dbc-open-path "no/such.dbc" "en") 'error-key)
+                  'err-dbc-path)
     (vbus-stop! rb-bus)
 
     (delete-directory/files log-dir)

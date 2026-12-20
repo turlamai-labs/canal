@@ -159,6 +159,28 @@
 (vbus-stop! b6)
 (check-false (vbus-running? b6))
 
+;; ---- statistics face: per-id counts over the newest window ---------------
+;; Empty bus: nothing counted, span 0.
+(let-values ([(rows total span) (vbus-counts (make-vbus #:capacity 16))])
+  (check-equal? total 0)
+  (check-equal? span 0)
+  (check-equal? (hash-count rows) 0))
+;; Mixed kinds, per-id counting: 3 of id 100, 2 of id 202, 1 FD frame.
+(define cb (make-vbus #:capacity 32))
+(for ([i (in-range 1 4)]) (vbus-push! cb 100 (bytes i) #:ts (* 10 i)))
+(for ([i (in-range 1 3)]) (vbus-push! cb 202 (bytes i) #:ts (+ 30 (* 10 i))))
+(vbus-push! cb #x77 (make-bytes 20 7) #:ts 60 #:kind 'fd)
+(let-values ([(rows total span) (vbus-counts cb)])
+  (check-equal? total 6)
+  (check-true (>= span 50))
+  (check-equal? (first (hash-ref rows (cons 100 #f))) 3)
+  (check-equal? (second (hash-ref rows (cons 100 #f)))
+                (* 3 (+ 47 8)))    ; three 1-byte classic frames
+  (check-equal? (first (hash-ref rows (cons 202 #f))) 2)
+  (check-equal? (first (hash-ref rows (cons #x77 #f))) 1)
+  (check-equal? (second (hash-ref rows (cons #x77 #f)))
+                (+ 67 (* 8 20))))   ; FD 20-byte frame: 67 + 8*20
+
 ;; ---- cross-custodian stop (regression anchor) -----------------------------
 ;; Each glaze request runs under its own custodian; kill-thread demands
 ;; the CALLER's custodian solely manage the thread, so stopping a bus

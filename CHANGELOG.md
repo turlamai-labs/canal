@@ -11,6 +11,24 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **测量基本功 + MCP 服务器 + ASC 导入（P2.5/P4 一次性批次）**: 让
+  agent 与人共用同一引擎的批次。**统计窗口**：`vbus-counts`（bus 环上
+  最新 1024 帧的 per-id 计数与位估计——47/67 起步加 8×DLC、不含填充
+  模型），`api/trace/stats`（追加命令）：窗口帧率、按声明位速率的
+  负载百分比、per-id 速率行（DBC 名优先）；trace 头部过滤输入为纯视
+  图面子（id/名/数据子串，`filtered` 计数只报不丢——环、记录器、统计
+  皆不见过滤）。Statistics 面板 1 Hz 池化渲染。**`api/dbc/open-path`**
+  （追加命令）：agent 显式路径打开 DBC（err-dbc-path / err-dbc-parse
+  稳定键）。**MCP stdio 服务器**（`app/mcp.rkt`）：23 个 canal_* 工具
+  包装 GUI 所驱动的同一批 route 过程——一个引擎、一份真源，行式
+  JSON-RPC 2.0（protocol 2024-11-05），13 项进程内契约测试含
+  connect→send→poll→stats→stop 真驱动。**ASC 只读导入**
+  （`shared/engine/asc.rkt`）：经典帧行（含扩展帧尾 x、远程 r、hex
+  id）解析入帧模型；FD 行与未知行**计数并报首样**（绝不静默丢弃）；
+  replay 对 `.asc` 嗅探切换、响应带 source 与 skipped 诚实值；
+  canal.log 始终是真源格式，Canal 永不写出 ASC。370 测试绿；schema
+  收编 api/trace/stats 与 api/dbc/open-path、无 breaking。
+
 - **波形整形与序列刺激（P2 仿真收尾）**: restbus 的值面与脚本化激励。
   `api/restbus/shape`（追加命令）：逐报文波形——counter（诚实默认，移除描
   述符）、const、sine、ramp、square，参数 offset/amplitude/ticks；经

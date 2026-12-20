@@ -63,6 +63,16 @@
    'lbl-skipped "skipped"
    'lbl-trimmed "trimmed"
    'lbl-ring "ring"
+   'btn-stats "Statistics"
+   'stats-head "Statistics — per-message rates"
+   'stats-note "Load is an estimate at the declared bitrate (no bit-stuffing model)."
+   'stats-bitrate "bitrate"
+   'lbl-count "frames"
+   'lbl-rate "rate"
+   'lbl-bits "bits/s"
+   'lbl-filter "filter"
+   'lbl-filtered "filtered"
+   'hint-filter "id / name / hex substring"
 
    ;; ---- simulate view ----
    'sim-restbus-head "Restbus — scheduled messages"
@@ -112,6 +122,7 @@
 
    ;; ---- errors (deterministic keys; detail carries the cause) ----
    'err-dbc-parse "This file is not a readable DBC database."
+   'err-dbc-path "No DBC file at that path."
    'err-bad-hex "Data must be whole bytes in hex (for example 01 A5 7C)."
    'err-no-dialog "File dialogs need the desktop app; use the CLI in a terminal."
    'err-unexpected "Something failed inside the engine."

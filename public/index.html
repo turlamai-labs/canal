@@ -24,6 +24,11 @@
     border-radius: 8px; padding: 4px 8px; color: var(--text);
     font-family: var(--mono); font-size: 13px;
   }
+  .head-filter {
+    background: var(--region-background); border: 1px solid var(--border);
+    border-radius: 8px; padding: 3px 8px; color: var(--text);
+    font-family: var(--mono); font-size: 12px; width: 170px;
+  }
   #stimSignals input {
     background: var(--region-background); border: 1px solid var(--border);
     border-radius: 8px; padding: 4px 8px; color: var(--text);
@@ -68,11 +73,13 @@
       <button id="replayBtn">Replay…</button>
       <button id="sampleBtn">Load sample</button>
       <button id="openBtn">Open…</button>
+      <button class="quiet" id="statsBtn">Statistics</button>
       <span><span id="lblBus">bus</span> <b class="metric" id="mBus">0</b>/s</span>
       <span><span id="lblRendered">rendered</span> <b class="metric" id="mRendered">0</b>/s</span>
       <span><span id="lblCommit">commit</span> <b class="metric" id="mCommit">0</b>/s</span>
       <span><span id="lblSkipped">skipped</span> <b class="metric" id="mSkipped">0</b></span>
       <span><span id="lblTrimmed">trimmed</span> <b class="metric" id="mTrimmed">0</b></span>
+      <span><span id="lblFiltered">filtered</span> <b class="metric" id="mFiltered">0</b></span>
       <span><span id="lblRing">ring</span> <b class="metric" id="mRing">0/8192</b></span>
     </div>
 
@@ -81,6 +88,7 @@
       <section class="panel trace-panel" aria-label="Trace stream">
         <div class="panel-head">
           <span id="traceHead">Trace — virtual bus</span>
+          <input class="head-filter" id="traceFilter" placeholder="filter" aria-label="Trace filter">
           <span style="flex:1"></span>
           <span style="font-weight:400;color:var(--muted)" id="poolNote"></span>
         </div>
@@ -96,6 +104,32 @@
               </tr>
             </thead>
             <tbody id="traceBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Statistics panel: per-message rates over the ring window and
+           an estimated bus load at the declared bitrate. -->
+      <section class="panel" id="statsPanel" hidden aria-label="Statistics">
+        <div class="panel-head">
+          <span id="statsHead">Statistics</span>
+          <span id="statsLoad" style="color:var(--muted);font-weight:400"></span>
+          <span style="flex:1"></span>
+          <span style="font-weight:400;color:var(--muted);font-size:12px" id="statsNote"></span>
+          <button class="quiet" id="statsClose" aria-label="Close statistics">Close</button>
+        </div>
+        <div class="trace-scroll" style="max-height:240px">
+          <table class="trace">
+            <thead>
+              <tr>
+                <th class="c-id">ID</th>
+                <th class="c-name">Name</th>
+                <th class="c-ts" id="lblCount">frames</th>
+                <th class="c-dlc" id="lblRate">rate</th>
+                <th class="c-data" id="lblBits">bits/s</th>
+              </tr>
+            </thead>
+            <tbody id="statsBody"></tbody>
           </table>
         </div>
       </section>

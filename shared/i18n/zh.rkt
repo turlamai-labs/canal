@@ -63,6 +63,16 @@
    'lbl-skipped "跳过"
    'lbl-trimmed "裁剪"
    'lbl-ring "环形"
+   'btn-stats "统计"
+   'stats-head "统计——逐报文速率"
+   'stats-note "负载为按声明波特率的估算（不含位填充模型）。"
+   'stats-bitrate "波特率"
+   'lbl-count "帧数"
+   'lbl-rate "速率"
+   'lbl-bits "位/秒"
+   'lbl-filter "过滤"
+   'lbl-filtered "已过滤"
+   'hint-filter "id / 名称 / 十六进制子串"
 
    ;; ---- 仿真视图 ----
    'sim-restbus-head "Restbus——调度报文"
@@ -112,6 +122,7 @@
 
    ;; ---- 错误（稳定键位；detail 携带原因） ----
    'err-dbc-parse "这个文件不是可读的 DBC 数据库。"
+   'err-dbc-path "该路径下没有 DBC 文件。"
    'err-bad-hex "数据必须是整字节的十六进制（例如 01 A5 7C）。"
    'err-no-dialog "文件对话框需要桌面应用；在终端里请使用 CLI。"
    'err-unexpected "引擎内部发生错误。"

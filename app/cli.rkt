@@ -25,6 +25,7 @@
          racket/path
          racket/port
          racket/runtime-path
+         "../shared/engine/asc.rkt"
          "../shared/engine/bus.rkt"
          "../shared/engine/dbcview.rkt"
          "../shared/engine/frame.rkt"
@@ -144,9 +145,12 @@
                    'gaps (hash-ref stats 'gaps)
                    'skipped (hash-ref stats 'skipped))))))
 
-;; replay: read a canal.log/1 back through the same decode path dump
-;; uses — the roundtrip half of the record contract. Errors reading the
-;; log answer error "log" (never a bad parse silently accepted).
+;; replay: read a canal.log (or an imported .asc) back through the same
+;; decode path dump uses — the roundtrip half of the record contract.
+;; ASC is the read-only migration face: FD lines and anything
+;; unrecognized are counted in the result, never silently dropped.
+;; Errors reading answer error "log" (never a bad parse silently
+;; accepted).
 (define (cli-replay #:log-path log-path
                     #:dbc-path dbc-path
                     #:limit limit)
@@ -159,7 +163,9 @@
                            'error "log"
                            'detail (exn-message e)))))])
     (define db (load-dbc-or-false dbc-path))
-    (define-values (meta frames) (read-log log-path))
+    (define asc? (regexp-match? #rx"\\.asc$" (path->string log-path)))
+    (define-values (meta frames)
+      (if asc? (read-asc log-path) (read-log log-path)))
     (define kept (take frames (min limit (length frames))))
     (define frame-jsexprs
       (for/list ([f (in-list kept)]) (frame-dump-jsexpr db f)))
@@ -167,10 +173,11 @@
           (jsexpr->string
            (hasheq 'schema "canal.dump/1"
                    'ok #t
-                   'dbc (hash-ref meta 'dbc)
+                   'source (if asc? "asc" "log")
+                   'dbc (hash-ref meta 'dbc #f)
                    'count (length frame-jsexprs)
                    'log (hasheq 'frames (hash-ref meta 'frames)
-                                'gaps (hash-ref meta 'gaps)
+                                'gaps (hash-ref meta 'gaps 0)
                                 'skipped (hash-ref meta 'skipped))
                    'frames frame-jsexprs)))))
 
@@ -343,4 +350,22 @@
   (subprocess-wait sp-rec)
   (check-equal? (subprocess-status sp-rec) 2)
   (check-equal? text-rec "")
+  ;; ASC import through the replay face: hex ids parse, the source key
+  ;; says where the frames came from, and the FD line is counted as
+  ;; skipped — never silently dropped.
+  (define asc-path (build-path tmp-dir "sample.asc"))
+  (call-with-output-file asc-path #:exists 'truncate
+    (lambda (p)
+      (display "date Mon Dec 20\nbase hex timestamps relative\n" p)
+      (display "   0.000000 1  100 Rx   d 8 64 00 00 80 00 00 00 00\n" p)
+      (display "   0.004000 1  1ABCDEFx Tx  d 2 55 AA\n" p)
+      (display "CANFD 0.008000 1  400 Rx F 64 00 00\n" p)))
+  (define asc-run (cli-replay #:log-path asc-path #:dbc-path #f #:limit 10))
+  (check-equal? (car asc-run) 0)
+  (define asc-j (string->jsexpr (cdr asc-run)))
+  (check-equal? (hash-ref asc-j 'source) "asc")
+  (check-equal? (hash-ref asc-j 'count) 2)
+  (define asc-f1 (first (hash-ref asc-j 'frames)))
+  (check-equal? (hash-ref asc-f1 'id) #x100)
+  (check-equal? (hash-ref (hash-ref asc-j 'log) 'skipped) 1)
   (delete-directory/files tmp-dir))
