@@ -33,7 +33,9 @@
          socketcan-start!
          socketcan-send!
          make-can-frame-bytes
-         parse-can-frame)
+         parse-can-frame
+         make-canfd-frame-bytes
+         parse-canfd-frame)
 
 ;; ---- constants (linux/can.h) ---------------------------------------------
 
@@ -43,8 +45,18 @@
 (define CAN-RAW 1)
 (define CAN-EFF-FLAG #x80000000)   ; 29-bit id flag in can_id
 (define CAN-RTR-FLAG #x40000000)
-(define CAN-FRAME-SIZE 16)         ; id(4) dlc(1) pad(3) data(8)
+(define CAN-FRAME-SIZE 16)         ; can_frame: id(4) dlc(1) pad(3) data(8)
 (define EAGAIN 11)
+;; canfd_frame: id(4) len(1) flags(1) __res0(1) __res1(1) data(64) = 72
+;; bytes, data at offset 8. One FD-enabled socket carries BOTH classic
+;; and FD frames in this layout: classic arrives with flags 0 and
+;; len <= 8 — one parse for the whole bus.
+(define CANFD-FRAME-SIZE 72)
+(define CANFD-DATA-OFFSET 8)
+(define CANFD-BRS #x01)            ; bit-rate switch
+(define CANFD-ESI #x02)            ; error state indicator
+(define SOL-CAN-RAW 101)           ; SOL_CAN_BASE(100) + CAN_RAW(1)
+(define CAN-RAW-FD-FRAMES 101)
 
 ;; ---- ffi --------------------------------------------------------------------
 
@@ -55,6 +67,8 @@
 (define libc-read (get-ffi-obj 'read libc (_fun _int _bytes _intptr -> _intptr)))
 (define libc-write (get-ffi-obj 'write libc (_fun _int _bytes _intptr -> _intptr)))
 (define libc-close (get-ffi-obj 'close libc (_fun _int -> _int)))
+(define libc-setsockopt
+  (get-ffi-obj 'setsockopt libc (_fun _int _int _int _pointer _uint -> _int)))
 
 ;; ---- interface inventory (sysfs, no FFI) -------------------------------------
 
@@ -112,8 +126,58 @@
               (make-bytes 0)      ; remote frames carry no data
               (bytes-copy (subbytes b 5 (+ 5 dlc))))))
 
+;; ---- FD codec (canfd_frame, 72 bytes) --------------------------------------
+
+;; len is the ACTUAL data length (0-64) — the kernel hands it back
+;; decoded; the on-wire DLC codes (9..15 -> 12/16/20/24/32/48/64) are
+;; the controller's business, not the socket's.
+(define (make-canfd-frame-bytes id data #:extended? [extended? #f]
+                                #:brs [brs #f] #:esi [esi #f])
+  (define len (bytes-length data))
+  (when (> len 64) (error 'canfd-frame "CAN FD carries at most 64 bytes"))
+  (define b (make-bytes CANFD-FRAME-SIZE 0))
+  (define can-id (if extended? (bitwise-ior id CAN-EFF-FLAG) id))
+  (bytes-set! b 0 (bitwise-and can-id #xFF))
+  (bytes-set! b 1 (bitwise-and (arithmetic-shift can-id -8) #xFF))
+  (bytes-set! b 2 (bitwise-and (arithmetic-shift can-id -16) #xFF))
+  (bytes-set! b 3 (bitwise-and (arithmetic-shift can-id -24) #xFF))
+  (bytes-set! b 4 len)
+  (bytes-set! b 5 (bitwise-ior (if brs CANFD-BRS 0) (if esi CANFD-ESI 0)))
+  (bytes-copy! b CANFD-DATA-OFFSET data 0 len)
+  b)
+
+;; -> (values id extended? dlc data fd? brs esi)
+;; kind honesty: with FD_FRAMES enabled the kernel layout carries no
+;; classic/FD discriminator — a frame is FD when len > 8 or the flags
+;; byte is set (BRS/ESI). An FD frame of <= 8 data bytes with no flags
+;; reads as classic; rare on real buses (FD exists for the long
+;; payload and the fast phase) and the DBC VFrameFormat metadata
+;; refines it in the symbols slice.
+(define (parse-canfd-frame b)
+  (define can-id
+    (bitwise-ior (bytes-ref b 0)
+                 (arithmetic-shift (bytes-ref b 1) 8)
+                 (arithmetic-shift (bytes-ref b 2) 16)
+                 (arithmetic-shift (bytes-ref b 3) 24)))
+  (define extended? (positive? (bitwise-and can-id CAN-EFF-FLAG)))
+  (define len (bytes-ref b 4))
+  (define flags (bytes-ref b 5))
+  (define fd? (or (> len 8) (positive? flags)))
+  (values (bitwise-and can-id (if extended? #x1FFFFFFF #x7FF))
+          extended?
+          len
+          (bytes-copy (subbytes b CANFD-DATA-OFFSET (+ CANFD-DATA-OFFSET len)))
+          fd?
+          (positive? (bitwise-and flags CANFD-BRS))
+          (positive? (bitwise-and flags CANFD-ESI))))
+
 ;; ---- socket lifecycle ---------------------------------------------------------
 
+;; FD_FRAMES goes on unconditionally: one socket then carries BOTH
+;; classic and FD frames in the canfd_frame layout — the reader gets
+;; one parse path, and classic-only buses simply never deliver an FD
+;; frame. (CAN_RAW_FD_FRAMES on a non-FD interface succeeds and is a
+;; no-op on the wire.)
 (define (socketcan-open! ifname)
   (unless (can-supported?)
     (error 'socketcan "SocketCAN needs Linux (this is ~a)" (system-type 'os)))
@@ -133,6 +197,15 @@
   (when (negative? bound)
     (libc-close fd)
     (error 'socketcan "cannot bind ~a (errno ~a)" ifname (saved-errno)))
+  ;; CAN_RAW_FD_FRAMES: the socket speaks canfd_frame (72 bytes) for
+  ;; both frame kinds.
+  (define opt (make-bytes 4))
+  (bytes-set! opt 0 1)
+  (define fdopt (libc-setsockopt fd SOL-CAN-RAW CAN-RAW-FD-FRAMES opt 4))
+  (when (negative? fdopt)
+    (libc-close fd)
+    (error 'socketcan "cannot enable FD frames on ~a (errno ~a)"
+           ifname (saved-errno)))
   fd)
 
 (define (socketcan-close! fd)
@@ -163,7 +236,7 @@
 (define (socketcan-start! bus ifname #:fd-box [fd-box #f])
   (define fd (socketcan-open! ifname))
   (define started (current-inexact-milliseconds))
-  (define buf (make-bytes CAN-FRAME-SIZE))
+  (define buf (make-bytes CANFD-FRAME-SIZE))
   (when fd-box (set-box! fd-box fd))
   ;; The reader lives under its own custodian, registered with the bus:
   ;; vbus-stop! shuts it down from any request context (kill-thread
@@ -175,13 +248,17 @@
       (thread
        (lambda ()
          (let loop ()
-           (define n (libc-read fd buf CAN-FRAME-SIZE))
+           (define n (libc-read fd buf CANFD-FRAME-SIZE))
            (cond
              [(positive? n)
-              (define-values (id extended? dlc data) (parse-can-frame buf))
+              (define-values (id extended? dlc data fd? brs esi)
+                (parse-canfd-frame buf))
               (vbus-push! bus id data
                           #:extended? extended?
-                          #:ts (- (current-inexact-milliseconds) started))
+                          #:ts (- (current-inexact-milliseconds) started)
+                          #:kind (if fd? 'fd 'classic)
+                          #:brs brs
+                          #:esi esi)
               (loop)]
              [(eqv? n -1)
               ;; EAGAIN: no frame waiting — poll cadence keeps the thread
@@ -195,10 +272,17 @@
   (vbus-register-thread! bus thd cust)
   thd)
 
-;; ---- write path (P2 stimulus seed; tests use it to inject frames) ----------
+;; ---- write path (the stimulus face; tests use it to inject frames) ---------
 
-(define (socketcan-send! fd id data #:extended? [extended? #f])
-  (define b (make-can-frame-bytes id data #:extended? extended?))
-  (define n (libc-write fd b CAN-FRAME-SIZE))
-  (unless (eqv? n CAN-FRAME-SIZE)
-    (error 'socketcan "write sent ~a of ~a bytes (errno ~a)" n CAN-FRAME-SIZE (saved-errno))))
+;; Writes the canfd_frame layout the socket now speaks: classic frames
+;; are flags 0 with len <= 8, FD frames carry BRS/ESI and up to 64.
+(define (socketcan-send! fd id data #:extended? [extended? #f]
+                         #:fd? [fd? #f] #:brs [brs #f] #:esi [esi #f])
+  (define b (make-canfd-frame-bytes id data
+                                    #:extended? extended?
+                                    #:brs (or brs fd?)
+                                    #:esi esi))
+  (define n (libc-write fd b CANFD-FRAME-SIZE))
+  (unless (eqv? n CANFD-FRAME-SIZE)
+    (error 'socketcan "write sent ~a of ~a bytes (errno ~a)"
+           n CANFD-FRAME-SIZE (saved-errno))))

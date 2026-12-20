@@ -409,6 +409,52 @@
                                (format "0x~x" id)
                                (bytes-length payload)))))]
 
+  ;; ---- FD stimulus --------------------------------------------------------
+  ;; Send one CAN FD frame (GLZ1 freezes bus/send, so FD rides its own
+  ;; appended command): up to 64 data bytes with BRS/ESI flags. Virtual:
+  ;; lands in the ring with kind 'fd — trace, signals and the recorder
+  ;; all consume it; SocketCAN: written through the transport fd in the
+  ;; canfd_frame layout the socket speaks. brs defaults ON — the common
+  ;; FD case switches to the fast data phase; callers say 0 to keep the
+  ;; arbitration bitrate for the payload.
+  [(POST "api/bus/send-fd" #:returns GValue)
+   (bus-send-fd [id GInt64] [ext GInt64 0] [data GString ""]
+                [brs GInt64 1] [esi GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define bus (session-bus (current)))
+       (unless (vbus-running? bus) (raise-canal-error 'err-not-running))
+       (define extended? (> ext 0))
+       (when (> id (if extended? #x1FFFFFFF #x7FF))
+         (raise-canal-error 'err-bad-id))
+       (define payload (hex->bytes data))
+       (unless payload (raise-canal-error 'err-bad-hex))
+       (when (> (bytes-length payload) 64)
+         (raise-canal-error 'err-bad-dlc-fd))
+       (cond
+         [(and (regexp-match? #rx"^socketcan:" (unbox current-interface-box))
+               (unbox socketcan-fd-box))
+          (socketcan-send! (unbox socketcan-fd-box) id payload
+                           #:extended? extended? #:fd? #t
+                           #:brs (> brs 0) #:esi (> esi 0))]
+         [else
+          (vbus-push! bus id payload
+                      #:extended? extended?
+                      #:ts (- (current-inexact-milliseconds)
+                              (vbus-started-at bus))
+                      #:kind 'fd
+                      #:brs (> brs 0)
+                      #:esi (> esi 0))])
+       (hasheq 'ok #t
+               'id id 'ext extended?
+               'dlc (bytes-length payload)
+               'fd #t
+               'brs (> brs 0) 'esi (> esi 0)
+               'phrase (format (s l 'phrase-sent)
+                               (format "0x~x" id)
+                               (bytes-length payload)))))]
+
   ;; ---- restbus (the P2 simulate face) ---------------------------------
   ;; The generator schedule as a per-message control surface: every
   ;; scheduled message with its period, state and — with a database —
@@ -975,6 +1021,28 @@
     (check-equal? (hash-ref (bus-send 5 0 "010203040506070809" "en") 'error-key)
                   'err-bad-dlc)
     (check-equal? (hash-ref (bus-send 5 0 "XYZ" "en") 'error-key) 'err-bad-hex)
+
+    ;; ---- FD stimulus: kind and flags ride the write path ---------------
+    (define fd-sent
+      (bus-send-fd #x200 0 (bytes->hex (make-bytes 64 #xEE)) 1 0 "en"))
+    (check-true (hash-ref fd-sent 'ok))
+    (check-true (hash-ref fd-sent 'fd))
+    (check-true (hash-ref fd-sent 'brs))
+    (check-false (hash-ref fd-sent 'esi))
+    (check-equal? (hash-ref fd-sent 'dlc) 64)
+    (sleep 0.05)
+    (define-values (rfd _rfd-c _rfd-s) (vbus-poll send-bus 0 2000))
+    (define fd-frame (findf (lambda (f) (= (frame-id f) #x200)) rfd))
+    (check-true (and fd-frame #t))
+    (check-equal? (frame-kind fd-frame) 'fd)
+    (check-true (frame-brs fd-frame))
+    (check-false (frame-esi fd-frame))
+    (check-equal? (frame-dlc fd-frame) 64)
+    (check-equal? (frame-data fd-frame) (make-bytes 64 #xEE))
+    ;; The FD ceiling is 64, and it is not the classic error.
+    (check-equal? (hash-ref (bus-send-fd 5 0 (bytes->hex (make-bytes 65 1)) 1 0 "en")
+                            'error-key)
+                  'err-bad-dlc-fd)
 
     ;; ---- restbus: mute/resume the scheduled messages --------------------
     ;; Muting restarts the generators with the survivors under a

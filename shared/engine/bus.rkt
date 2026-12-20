@@ -121,7 +121,8 @@
 
 ;; Push one frame; returns its seq. When the ring is full the oldest
 ;; retained frame is sacrificed and counted.
-(define (vbus-push! b id data #:extended? [extended? #f] #:ts [ts 0.0])
+(define (vbus-push! b id data #:extended? [extended? #f] #:ts [ts 0.0]
+                    #:kind [kind 'classic] #:brs [brs #f] #:esi [esi #f])
   (call-with-semaphore (vbus-sema b)
     (lambda ()
       (define seq (vbus-next-seq b))
@@ -131,7 +132,8 @@
         (set-vbus-dropped! b (add1 (vbus-dropped b))))
       (define idx (modulo (+ (vbus-head b) (vbus-count b)) (vbus-cap b)))
       (vector-set! (vbus-vec b) idx
-                   (frame seq id extended? (bytes-length data) data ts))
+                   (frame seq id extended? (bytes-length data) data ts
+                          kind brs esi))
       (set-vbus-count! b (add1 (vbus-count b)))
       (set-vbus-next-seq! b (add1 seq))
       seq)))

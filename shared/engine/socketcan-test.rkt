@@ -41,6 +41,34 @@
   (check-equal? dlc 2)
   (check-equal? data (bytes #xDE #xAD)))
 
+;; ---- FD codec (everywhere) ------------------------------------------------------
+
+;; 64 bytes with BRS: len rides raw (the kernel decodes the on-wire
+;; DLC codes), flags byte carries BRS|ESI.
+(define fd64 (make-bytes 64 #xAB))
+(check-exn exn:fail? (lambda () (make-canfd-frame-bytes 1 (make-bytes 65))))
+(let ([b (make-canfd-frame-bytes #x1FD1000 fd64 #:extended? #t #:brs #t #:esi #t)])
+  (define-values (id ext? len data fd? brs esi) (parse-canfd-frame b))
+  (check-equal? id #x1FD1000)
+  (check-true ext?)
+  (check-equal? len 64)
+  (check-equal? data fd64)
+  (check-true fd?)
+  (check-true brs)
+  (check-true esi)
+  ;; id LE at bytes 0-3 with the EFF flag, len at 4, flags 0x03 at 5.
+  (check-equal? (subbytes b 0 6) (bytes #x00 #x10 #xFD #x81 #x40 #x03)))
+;; A classic-shaped canfd buffer (flags 0, len <= 8) parses as classic.
+(let ([b (make-canfd-frame-bytes #x123 (bytes #x11 #x22))])
+  (define-values (id ext? len data fd? brs esi) (parse-canfd-frame b))
+  (check-equal? id #x123)
+  (check-false ext?)
+  (check-equal? len 2)
+  (check-equal? data (bytes #x11 #x22))
+  (check-false fd?)
+  (check-false brs)
+  (check-false esi))
+
 ;; ---- platform honesty ----------------------------------------------------------
 
 (check-equal? (can-supported?) (eq? (system-type 'os) 'linux))
@@ -72,24 +100,38 @@
    (socketcan-send! w #x100 (bytes #x11 #x22))
    (socketcan-send! w #x201 (bytes #xDE #xAD #xBE #xEF))
    (socketcan-send! w #x1ABCDEF (bytes #x55) #:extended? #t)
+   ;; FD over the real kernel: 64 data bytes with BRS — the same FD
+   ;; socket carries both kinds, the ring keeps kind and flags.
+   (socketcan-send! w #x1FD0001 (make-bytes 64 #x5C)
+                    #:extended? #t #:fd? #t #:brs #t)
 
    (define deadline (+ (current-inexact-milliseconds) 2000))
    (define got '())
    (let loop ()
      (define-values (frames next skipped) (vbus-poll bus 0 100))
      (set! got (append got frames))
-     (unless (or (>= (length got) 3)
+     (unless (or (>= (length got) 4)
                  (> (current-inexact-milliseconds) deadline))
        (sleep 0.05)
        (loop)))
-   (check-equal? (length got) 3)
-   (check-equal? (map frame-id got) (list #x100 #x201 #x1ABCDEF))
+   (check-equal? (length got) 4)
+   (check-equal? (map frame-id got) (list #x100 #x201 #x1ABCDEF #x1FD0001))
    (check-equal? (map frame-data got)
                  (list (bytes #x11 #x22)
                        (bytes #xDE #xAD #xBE #xEF)
-                       (bytes #x55)))
+                       (bytes #x55)
+                       (make-bytes 64 #x5C)))
    (check-true (frame-extended? (third got)))
    (check-false (frame-extended? (first got)))
+   ;; The classic three stay classic through the FD-enabled socket.
+   (check-equal? (map frame-kind (take got 3)) '(classic classic classic))
+   ;; The FD frame rides with kind, BRS and the full 64-byte payload.
+   (define got-fd (fourth got))
+   (check-true (frame-extended? got-fd))
+   (check-equal? (frame-kind got-fd) 'fd)
+   (check-true (frame-brs got-fd))
+   (check-false (frame-esi got-fd))
+   (check-equal? (frame-dlc got-fd) 64)
 
    ;; vbus-stop! reaps the reader like any generator (no half-open
    ;; state); the custodian kill never runs the close tail, so the

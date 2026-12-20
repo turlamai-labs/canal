@@ -1,8 +1,9 @@
 #lang racket/base
 
-;; canal.log/1 contract tests: writer/reader roundtrip with the integrity
-;; footer, tamper detection (a log that lies fails loudly), the replay
-;; tick face's determinism, and the replay wall face's lifecycle.
+;; canal.log/2 contract tests: writer/reader roundtrip with the integrity
+;; footer, FD frames riding the fd/brs/esi keys, /1 backward read
+;; compatibility, tamper detection (a log that lies fails loudly), the
+;; replay tick face's determinism, and the replay wall face's lifecycle.
 
 (require rackunit
          racket/file
@@ -15,9 +16,13 @@
 (define tmp (make-temporary-file "canal-logtest-~a" 'directory))
 (define (tmp-path name) (build-path tmp name))
 
-(define f1 (frame 1 100 #f 8 (bytes #x64 0 0 0 0 0 0 0) 100))
-(define f2 (frame 2 202 #f 8 (bytes #xD2 #x04 0 0 0 0 0 0) 150))
-(define f3 (frame 3 513 #t 8 (bytes #xA5 #xA5 #xA5 #xA5 #xA5 #xA5 #xA5 #xA5) 200))
+(define f1 (frame 1 100 #f 8 (bytes #x64 0 0 0 0 0 0 0) 100 'classic #f #f))
+(define f2 (frame 2 202 #f 8 (bytes #xD2 #x04 0 0 0 0 0 0) 150 'classic #f #f))
+(define f3 (frame 3 513 #t 8 (bytes #xA5 #xA5 #xA5 #xA5 #xA5 #xA5 #xA5 #xA5) 200
+                  'classic #f #f))
+;; One FD frame: 64 bytes, bit-rate switch on, error passive indicator.
+(define fd1
+  (frame 4 #x1FD1000 #t 64 (make-bytes 64 #x5A) 250 'fd #t #f))
 
 ;; ---- roundtrip ------------------------------------------------------------
 
@@ -37,6 +42,40 @@
 (check-equal? (hash-ref meta 'gaps) 1)
 (check-equal? (hash-ref meta 'skipped) 7)
 (check-equal? frames (list f1 f2 f3))
+
+;; ---- FD frames ride the /2 keys ------------------------------------------
+
+(define wfd (open-log-writer (tmp-path "fd.log") #:dbc-name "demo.dbc"))
+(log-write-frame! wfd f1)
+(log-write-frame! wfd fd1)
+(check-equal? (hash-ref (close-log-writer! wfd) 'frames) 2)
+(define-values (fd-meta fd-frames) (read-log (tmp-path "fd.log")))
+(check-equal? (hash-ref fd-meta 'frames) 2)
+(check-equal? fd-frames (list f1 fd1))
+;; The FD frame keeps its kind, flags and full 64-byte payload.
+(define got-fd (second fd-frames))
+(check-equal? (frame-kind got-fd) 'fd)
+(check-true (frame-brs got-fd))
+(check-false (frame-esi got-fd))
+(check-equal? (frame-dlc got-fd) 64)
+(check-equal? (frame-data got-fd) (make-bytes 64 #x5A))
+
+;; ---- /1 logs read back unchanged -----------------------------------------
+
+;; A hand-built /1 log (no fd keys, /1 header): classic is the
+;; default case, the integrity numbers still cross-check.
+(call-with-output-file (tmp-path "v1.log") #:exists 'truncate
+  (lambda (p)
+    (display "{\"schema\":\"canal.log/1\",\"dbc\":\"old.dbc\"}\n" p)
+    (display "{\"seq\":1,\"ts\":100,\"id\":100,\"ext\":false,\"dlc\":8,\"data\":\"6400008000000000\"}\n" p)
+    (display "{\"end\":{\"frames\":1,\"gaps\":0,\"skipped\":0}}\n" p)))
+(define-values (v1-meta v1-frames) (read-log (tmp-path "v1.log")))
+(check-equal? (hash-ref v1-meta 'dbc) "old.dbc")
+(check-equal? (length v1-frames) 1)
+(check-equal? (frame-kind (first v1-frames)) 'classic)
+(check-false (frame-brs (first v1-frames)))
+(check-equal? (frame-data (first v1-frames))
+              (bytes #x64 0 0 #x80 0 0 0 0))
 
 ;; ---- tampering fails loudly -------------------------------------------------
 
@@ -60,7 +99,7 @@
 
 ;; Unknown schema.
 (call-with-output-file (tmp-path "schema.log") #:exists 'truncate
-  (lambda (p) (display (string-replace raw "canal.log/1" "canal.log/9") p)))
+  (lambda (p) (display (string-replace raw "canal.log/2" "canal.log/9") p)))
 (check-exn exn:fail? (lambda () (read-log (tmp-path "schema.log"))))
 
 ;; ---- replay tick face --------------------------------------------------------

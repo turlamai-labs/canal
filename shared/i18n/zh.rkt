@@ -74,6 +74,10 @@
    'sim-raw-head "原始帧"
    'sim-data "数据（十六进制）"
    'sim-ext "29 位扩展帧"
+   'sim-fd "CAN FD"
+   'lbl-kind "类型"
+   'kind-classic "CAN 经典帧"
+   'kind-fd "CAN FD 帧"
 
    ;; ---- Signals 与 Adapters 视图 ----
    'sig-head "实时数值"
@@ -113,4 +117,5 @@
    'err-encode "编码失败：请检查信号名与取值。"
    'err-not-running "总线未运行——请先连接。"
    'err-bad-id "id 超出帧格式（11 位，或 29 位扩展）。"
-   'err-bad-dlc "经典 CAN 最多 8 字节。"))
+   'err-bad-dlc "经典 CAN 最多 8 字节。"
+   'err-bad-dlc-fd "CAN FD 最多 64 字节。"))

@@ -2,17 +2,20 @@
 
 ;; Bus log: the record/replay persistence face of the trace.
 ;;
-;; Format canal.log/1 — one JSON object per line:
-;;   header   {"schema":"canal.log/1","dbc":"demo.dbc"}
-;;   frame    {"seq":1,"ts":100,"id":100,"ext":false,"dlc":8,"data":"64000080"}
+;; Format canal.log/2 — one JSON object per line:
+;;   header   {"schema":"canal.log/2","dbc":"demo.dbc"}
+;;   frame    {"seq":1,"ts":100,"id":100,"ext":false,"dlc":8,
+;;             "data":"64000080","fd":false,"brs":false,"esi":false}
 ;;   gap      {"gap":{"skipped":12}}      — the ring outran the recorder
 ;;   footer   {"end":{"frames":210,"gaps":1,"skipped":12}}
 ;;
-;; The footer is an integrity claim: the reader cross-checks counted
-;; lines against it and raises on any mismatch — a log that lies fails
-;; loudly, never quietly (the same discipline as the ring). ts is the
-;; original session's virtual timeline in ms; replay re-bases from the
-;; first frame so a log plays back from its first recorded frame.
+;; canal.log/1 (no fd/brs/esi keys) reads back unchanged: classic
+;; frames are the default case. The footer is an integrity claim: the
+;; reader cross-checks counted lines against it and raises on any
+;; mismatch — a log that lies fails loudly, never quietly (the same
+;; discipline as the ring). ts is the original session's virtual
+;; timeline in ms; replay re-bases from the first frame so a log plays
+;; back from its first recorded frame.
 
 (require racket/file
          racket/format
@@ -33,7 +36,11 @@
          replay-events
          log-frames-count)
 
-(define log-schema "canal.log/1")
+(define log-schema "canal.log/2")
+
+;; The reader accepts every schema it has ever emitted — a log is a
+;; persistence artifact and outlives the writer that made it.
+(define log-schemas '("canal.log/2" "canal.log/1"))
 
 ;; ---- writer -----------------------------------------------------------------
 
@@ -58,16 +65,20 @@
   (flush-output port))
 
 ;; A frame line, hand-formatted for pinned byte order (the roundtrip and
-;; CLI determinism tests depend on it).
+;; CLI determinism tests depend on it). The fd/brs/esi keys ride every
+;; line in /2 — uniform bytes, classic frames carry false.
 (define (log-write-frame! w f)
   (define port (log-writer-port w))
-  (fprintf port "{\"seq\":~a,\"ts\":~a,\"id\":~a,\"ext\":~a,\"dlc\":~a,\"data\":\"~a\"}\n"
+  (fprintf port "{\"seq\":~a,\"ts\":~a,\"id\":~a,\"ext\":~a,\"dlc\":~a,\"data\":\"~a\",\"fd\":~a,\"brs\":~a,\"esi\":~a}\n"
            (frame-seq f)
            (frame-ts f)
            (frame-id f)
            (if (frame-extended? f) "true" "false")
            (frame-dlc f)
-           (bytes->hex (frame-data f)))
+           (bytes->hex (frame-data f))
+           (if (eq? (frame-kind f) 'fd) "true" "false")
+           (if (frame-brs f) "true" "false")
+           (if (frame-esi f) "true" "false"))
   (flush-output port)
   (set-log-writer-frames! w (add1 (log-writer-frames w))))
 
@@ -121,7 +132,7 @@
       [(hash? j)
        (cond
          [(hash-ref j 'schema #f)
-          (unless (equal? (hash-ref j 'schema) log-schema)
+          (unless (member (hash-ref j 'schema) log-schemas)
             (fail (format "unknown schema: ~a" (hash-ref j 'schema))))
           (hash-set! meta 'dbc (hash-ref j 'dbc "unknown"))]
          [(hash-ref j 'gap #f)
@@ -138,13 +149,17 @@
          [(hash-has-key? j 'seq)
           (define data (hex->bytes (hash-ref j 'data)))
           (unless data (fail (format "line ~a: data is not whole hex bytes" n)))
+          ;; /1 lines carry no fd keys — classic is the default case.
           (set! frames
                 (cons (frame (hash-ref j 'seq)
                              (hash-ref j 'id)
                              (hash-ref j 'ext)
                              (hash-ref j 'dlc)
                              data
-                             (hash-ref j 'ts))
+                             (hash-ref j 'ts)
+                             (if (hash-ref j 'fd #f) 'fd 'classic)
+                             (hash-ref j 'brs #f)
+                             (hash-ref j 'esi #f))
                       frames))]
          [else (fail (format "line ~a: unrecognized record" n))])]
       [else (fail (format "line ~a: not a JSON object" n))]))

@@ -41,6 +41,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/bus/send-fd"
+    },
+    {
+      "method": "POST",
       "path": "/api/restbus/state"
     },
     {
@@ -213,6 +217,58 @@
             "type": {
               "kind": "scalar",
               "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "busSendFd",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ext",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "data",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "brs",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "esi",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
             }
           },
           {

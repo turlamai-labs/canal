@@ -51,19 +51,25 @@
 
 - 不做 CAPL 兼容层：赌 agent 时代，不赌私有语言生态存量；
 - 专有日志格式（BLF/ASC）只读不写，作为迁入兼容（P4）；
-- FlexRay / CAN XL 排除出 MVP；SOME/IP 面 P4 起复用家族 `someip`；
+- **CAN FD 不在取舍之列**（一等公民，P1.5 全链）；LIN 为车身电子主线能力，进 P3 而非 P4 尾巴；
+- FlexRay / CAN XL / J1939 后置但不砍：格式规范与硬件证据到位即立项；
 - 标定（XCP/A2L，即测量标定工具的座位）进 roadmap，不进 P1–P3；
 - 公开门面自定品类，不提对标物引流（家族纪律）。
 
 ## 分期与验收门禁
 
+**产品纪律（北极星）**：车载总线开发工作台该有的功能矩阵**一个不能少、一项不将就**——对标数十年商业席位工具的完整功能面，再以 agent 原生、开放许可与跨平台实现超越。每个功能以契约测试 + 实测证据收口后才算「有」；未落地的能力在支持矩阵与公开文案里如实缺席，不预支。
+
 | 阶段 | 内容 | 门禁 |
 | --- | --- | --- |
 | P0（本仓现状） | 骨架：引擎面 + 发布管线 + 签名信任链 + 设计契约占位 | CI 绿 + `keys audit` 无缺口 |
 | P1 观测 | 虚拟总线 + SocketCAN/PCAN 绑定、DBC 全链、trace/图表、日志回放、headless CLI | 第一验证切片实测（见下）+ 契约测试 + 虚拟总线 CI |
-| P2 仿真 | DBC restbus、交互激励、场景计划（声明式 JSON） | 无硬件闭环可在 CI 全跑 |
-| P3 诊断 | UDS 控制台、ISO-TP/DoIP、会话/安全/DID/DTC | 模拟 ECU 诊断栈对拍 + （有硬件时）在环证据 |
-| P4 格式与自动化 | ARXML/LDF/ODX 导入、日志兼容、MCP 服务器、诊断测试生成（agent-native 杀手能力） | 兼容矩阵如实声明 + agent 面验收清单 |
+| P1.5 CAN FD 全链 | FD 帧模型与编解码、SocketCAN FD 套接字（FD_RAW）、canal.log/2、trace FD 徽标、FD 刺激；FD DBC 符号层随后经家族 `dbc` 包 | vcan FD CI 腿过内核 + 编解码往返 + log/2 双版本读写 |
+| P2 仿真 | DBC restbus（静默/恢复已交付）、信号值整形（波形档案）、序列刺激、场景计划（声明式 JSON） | 无硬件闭环可在 CI 全跑 |
+| P2.5 测量基本功 | trace 过滤/掩码、统计窗（总线负载、逐 id 计数/速率）、多通道总线与通道映射 | 契约测试 + 视图实测 |
+| P3 诊断 | LIN/LDF（车身电子主线，自 P4 提前）、ISO-TP over CAN/FD、UDS 控制台（会话/安全/DID/DTC）、OBD、DoIP、ODX/CDD 导入 | 模拟 ECU 诊断栈对拍 + （有硬件时）在环证据 |
+| P4 格式与自动化 | ARXML 导入、BLF/ASC 只读迁入、MCP 服务器、诊断测试生成（agent-native 杀手能力）、项目/会话持久化、SOME/IP 面复用家族 `someip` | 兼容矩阵如实声明 + agent 面验收清单 |
+| 后置（如实声明，非砍掉） | XCP/A2L 标定、FlexRay、CAN XL、J1939、网关路由分析 | 格式规范与硬件/在环证据到位才立项 |
 
 ## 待实测项（立项挂账）
 
@@ -74,7 +80,7 @@
 
 ## MVP 能力清单（对标面的中性表述）
 
-一个可信的总线工作台座位至少要有：多 vendor 硬件抽象（适配器契约 + 至少 PCAN/SocketCAN 级真硬件 + 虚拟总线）、DBC 全链（导入/浏览/解码/编码）、实时可视化（trace/graph/gauge）、日志与回放、诊断栈（ISO-TP over CAN/FD、UDS 服务面）、headless CLI 与 agent 面。P1–P3 按此清单推进，每一项以契约测试 + 实测证据收口。
+一个可信的总线工作台座位至少要有：多 vendor 硬件抽象（适配器契约 + 至少 PCAN/SocketCAN 级真硬件 + 虚拟总线）、**CAN classic + CAN FD 双全链**、LIN/LDF、DBC/ARXML 符号层、实时可视化（trace/过滤/统计/graph/gauge）、日志与回放、restbus 仿真与激励、诊断栈（ISO-TP over CAN/FD、UDS/OBD/DoIP）、多通道、headless CLI 与 agent 面。P1–P4 按此清单推进，每一项以契约测试 + 实测证据收口；矩阵缺项即排期，不存在「将就版」。
 
 ## 市场进入（诚实声明）
 

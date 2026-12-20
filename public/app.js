@@ -157,7 +157,8 @@ function commitRow(f) {
   w.ts.textContent = Math.round(f.ts);
   w.id.textContent = idText(f.id, f.ext);
   w.name.textContent = idNames[f.id + '|' + (f.ext ? 1 : 0)] || '';
-  w.dlc.textContent = f.dlc;
+  // FD frames carry a badge so the eye never mistakes them for classic.
+  w.dlc.textContent = f.fd ? ('FD ' + f.dlc) : f.dlc;
   w.data.textContent = hexSpaced(f.data);
   w.frame = f;
   poolCursor = (poolCursor + 1) % POOL;
@@ -186,6 +187,7 @@ function showDetail(f) {
       var rows = [
         ['ID', idText(f.id, f.ext)],
         ['Name', resp.known ? resp.message : (idNames[f.id + '|' + (f.ext ? 1 : 0)] || '—')],
+        [t('lbl-kind'), f.fd ? t('kind-fd') : t('kind-classic')],
         ['Sequence', f.seq],
         ['Time', Math.round(f.ts) + ' ms'],
         ['DLC', f.dlc],
@@ -897,17 +899,20 @@ $('stimSend').addEventListener('click', function () {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
 
-// Raw frame: id + hex payload straight onto the bus.
+// Raw frame: id + hex payload straight onto the bus — classic or FD.
+// FD sends ride the appended send-fd command (up to 64 bytes, BRS on
+// by default; the checkbox is the frame KIND, the data length decides
+// nothing silently).
 $('stimRawSend').addEventListener('click', function () {
   var rawId = $('stimRawId').value.trim().replace(/^0x/i, '');
   var id = parseInt(rawId, 16);
   if (isNaN(id)) { setStatus(t('err-bad-id')); return; }
-  glaze.api.busSend({
-    id: id,
-    ext: $('stimRawExt').checked ? 1 : 0,
-    data: $('stimRawData').value.trim(),
-    lang: lang
-  })
+  var ext = $('stimRawExt').checked ? 1 : 0;
+  var data = $('stimRawData').value.trim();
+  var call = $('stimRawFd').checked
+    ? glaze.api.busSendFd({ id: id, ext: ext, data: data, brs: 1, esi: 0, lang: lang })
+    : glaze.api.busSend({ id: id, ext: ext, data: data, lang: lang });
+  call
     .then(function (resp) {
       if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
       setStatus(resp.phrase);
@@ -992,6 +997,7 @@ Promise.all([
   $('lblPeriod').textContent = t('lbl-period');
   $('simRawHead').textContent = t('sim-raw-head');
   $('simExtLbl').textContent = t('sim-ext');
+  $('simFdLbl').textContent = t('sim-fd');
   $('simSignalsNote').textContent = t('sim-signals-note');
   $('stimSend').textContent = t('btn-send');
   $('stimRawSend').textContent = t('btn-send');

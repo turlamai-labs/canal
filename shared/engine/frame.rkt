@@ -1,10 +1,12 @@
 #lang racket/base
 
-;; Frame model for the trace stream. seq is the bus-global monotonic
-;; number assigned at push time; ts is milliseconds since the bus
-;; session's start (virtual timeline in tick mode, wall clock in live
-;; mode). dlc is the byte length here — the CAN FD DLC codes arrive
-;; together with the SocketCAN leg.
+;; Frame model for the trace stream — CAN classic and CAN FD in one
+;; struct. seq is the bus-global monotonic number assigned at push
+;; time; ts is milliseconds since the bus session's start (virtual
+;; timeline in tick mode, wall clock in live mode). dlc is the actual
+;; byte length (8 classic, up to 64 FD). kind is 'classic or 'fd;
+;; brs (bit-rate switch) and esi (error state indicator) are FD-only
+;; flags and ride as #f on classic frames.
 
 (require racket/format
          racket/string)
@@ -14,7 +16,7 @@
          bytes->hex
          hex->bytes)
 
-(struct frame (seq id extended? dlc data ts) #:transparent)
+(struct frame (seq id extended? dlc data ts kind brs esi) #:transparent)
 
 (define (frame->jsexpr f)
   (hasheq 'seq (frame-seq f)
@@ -22,7 +24,10 @@
           'ext (frame-extended? f)
           'dlc (frame-dlc f)
           'data (bytes->hex (frame-data f))
-          'ts (frame-ts f)))
+          'ts (frame-ts f)
+          'fd (eq? (frame-kind f) 'fd)
+          'brs (frame-brs f)
+          'esi (frame-esi f)))
 
 ;; Uppercase hex, two digits per byte — the display and CLI contract.
 (define (bytes->hex bs)

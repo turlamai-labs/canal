@@ -74,6 +74,10 @@
    'sim-raw-head "Raw frame"
    'sim-data "Data (hex)"
    'sim-ext "29-bit extended"
+   'sim-fd "CAN FD"
+   'lbl-kind "Kind"
+   'kind-classic "CAN classic"
+   'kind-fd "CAN FD"
 
    ;; ---- signals & adapters views ----
    'sig-head "Live values"
@@ -113,4 +117,5 @@
    'err-encode "Encoding failed: check the signal names and values."
    'err-not-running "The bus is not running — connect first."
    'err-bad-id "The id does not fit the frame format (11-bit, or 29-bit extended)."
-   'err-bad-dlc "Classic CAN carries at most 8 bytes."))
+   'err-bad-dlc "Classic CAN carries at most 8 bytes."
+   'err-bad-dlc-fd "CAN FD carries at most 64 bytes."))

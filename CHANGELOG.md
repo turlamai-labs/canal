@@ -11,6 +11,20 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **CAN FD 全链（P1.5，产品纪律下的第一片）**: classic 与 FD 同一帧模型
+  —— `kind`('classic/'fd) + BRS/ESI 标志贯穿环、游标、最新帧面、日志
+  与 trace。SocketCAN 套接字统一开 `CAN_RAW_FD_FRAMES`：canfd_frame
+  (72B) 一种读路径承载两种帧（经典帧即 flags 0、len ≤ 8 的 canfd 帧；
+  kind 判据 = len>8 或 flags≠0，DBC VFrameFormat 元数据在符号切片精化）。
+  `canal.log/2`：帧行加 fd/brs/esi 键（逐行统一、字节确定），读取向后
+  兼容 /1（无键即经典）；完整性 footer 语义不变。`api/bus/send-fd`
+  （追加命令，GLZ1 冻结 bus/send）：≤64 字节、BRS 默认开、ESI 可选，
+  虚拟落环（trace/信号/记录器全可见）、SocketCAN 经同一 fd 写上线。
+  trace 的 DLC 列带 FD 徽标、详情面板有类型行、刺激表单原始帧行加
+  FD 开关（≤64 字节）。CI 套接字腿在真 vcan 上注入 64 字节 BRS 帧并
+  断言 kind/brs/dlc/data 全链保真。FD DBC 符号层（家族 `dbc` 包无 FD
+  解析面）随后单独立项。
+
 - **Restbus + the Simulate view (P2 simulate face)**: the generator
   schedule as a per-message control surface. `api/restbus/state`
   lists every scheduled message with its period, state and — with a
