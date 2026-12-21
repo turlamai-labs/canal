@@ -316,6 +316,15 @@
               <tbody id="dtcBody"></tbody>
             </table>
           </div>
+          <!-- OBD quick reads (ISO 15031 over the same seat): one row
+               of modes, decoded answers land in the fault table. -->
+          <div class="stim-row" style="margin-top:14px">
+            <button class="quiet" id="obdStatus">MIL status</button>
+            <button class="quiet" id="obdRpm">RPM</button>
+            <button class="quiet" id="obdSpeed">Speed</button>
+            <button class="quiet" id="obdDtcs">Stored codes</button>
+            <button class="quiet" id="obdVin">VIN</button>
+          </div>
         </div>
       </section>
     </div>

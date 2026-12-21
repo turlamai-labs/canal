@@ -11,6 +11,29 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **OBD 面（ISO 15031 over 同一诊断座位）**: `api/diag/obd`（追加命令，
+  service/pid 为参）——物理寻址、请求填充至经典帧；模式 01（MIL/确
+  认数、转速、车速、PID 支持位图）、03（存储码 **P 码形**：b1[7:6]
+  类 + 半字节直读数字，0x0108 读作 P0108）、04（清除与 UDS 清除同库
+  相干）、09 02（VIN 多帧）。模拟 ECU 同对讲 OBD（前缀匹配容忍填
+  充）；OBD 可见性按状态位掩码 0x0D（潜伏清后条目不上报）。UI：
+  诊断视图 DTC 表下五枚快捷读按钮（MIL/转速/车速/存储码/VIN，解码
+  行落 DTC 表）；MCP 增 canal_diag_obd（35 工具）；verify 增
+  diagnostics-obd 判定（16 判定双连全过）。make-diag-session 不再
+  硬编码 0x7E0/0x7E8（路由的 tx/rx 参数真正生效）。
+
+### Fixed
+
+- **重开竞态三连根因收口**：① canal-diag-bus 泵游标初始化为 0——
+  新视图把环上全部保留帧重放进新 ISO-TP 端点（陈旧应答顶掉下一交
+  换、陈旧请求重触发应答、多帧重组装错位→早前 verify 挂起）；入队
+  语义修正为「视图加入即现在」（游标 = 当前 nextSeq-1）。② 族包
+  diag 8333146：emit-flow-control! 内联化——分离 FC 线程跨拆卸晚
+  到乱序（环上出现先于请求的应答）；CI pin 前移。③ verify 门架
+  等页面 first-run 连接落定再驱动 diag-open（页面重连按 fresh-session
+  契约回收会话是引擎合法语义，竞的是门架时序）。压测：清+重开+
+  四模式 OBD 往返 0/32 失败。
+
 - **DTC Fault Memory 面板（P3 诊断深化第一块）**: `api/diag/dtc`（追加
   命令）——读按状态掩码（19 02 FF）、clear=1 先清（14 FF FF FF）再
   重读；行带 ISO 14229 状态位解码（TF/TFCOC/PDTC/CONF/TNCSLC/

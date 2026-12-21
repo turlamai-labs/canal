@@ -439,8 +439,37 @@ function dtcRead(clear) {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 }
 
-$('dtcRead').addEventListener('click', function () { dtcRead(false); });
-$('dtcClear').addEventListener('click', function () { dtcRead(true); });
+
+// OBD quick reads: decoded rows reuse the fault table's columns
+// (code column carries the label, meaning column the value + unit).
+function obdRow(label, value, unit) {
+  var tr = document.createElement('tr');
+  var tdCode = document.createElement('td');
+  var tdSt = document.createElement('td');
+  var tdMean = document.createElement('td');
+  tdCode.textContent = label;
+  tdSt.textContent = '';
+  tdMean.textContent = value + (unit ? ' ' + unit : '');
+  tr.appendChild(tdCode); tr.appendChild(tdSt); tr.appendChild(tdMean);
+  $('dtcBody').appendChild(tr);
+}
+
+function obdQuery(service, pid) {
+  glaze.api.diagObd({ service: service, pid: pid || 0, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      (resp.rows || []).forEach(function (r) {
+        obdRow(r.label, r.value, r.unit);
+      });
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+}
+
+$('obdStatus').addEventListener('click', function () { obdQuery(0x01, 0x01); });
+$('obdRpm').addEventListener('click', function () { obdQuery(0x01, 0x0C); });
+$('obdSpeed').addEventListener('click', function () { obdQuery(0x01, 0x0D); });
+$('obdDtcs').addEventListener('click', function () { obdQuery(0x03, 0); });
+$('obdVin').addEventListener('click', function () { obdQuery(0x09, 0x02); });
 
 // ---- LIN seat (the P3 body-electronics face) ----------------------------
 // A LIN is not a CAN: this seat owns its ring and its polling loop
@@ -1351,6 +1380,11 @@ Promise.all([
   $('lblDtcCode').textContent = t('lbl-dtc-code');
   $('lblDtcStatus').textContent = t('lbl-dtc-status');
   $('lblDtcMeaning').textContent = t('lbl-dtc-meaning');
+  $('obdStatus').textContent = t('btn-obd-status');
+  $('obdRpm').textContent = t('btn-obd-rpm');
+  $('obdSpeed').textContent = t('btn-obd-speed');
+  $('obdDtcs').textContent = t('btn-obd-dtcs');
+  $('obdVin').textContent = t('btn-obd-vin');
   $('navLin').textContent = t('nav-lin');
   $('linHead').textContent = t('lin-head');
   $('linNote').textContent = '';

@@ -32,12 +32,13 @@
 ;; client pair; open?: session lifecycle.
 (struct diag-session (tester-view endpoint client) #:transparent)
 
-(define (make-diag-session bus ch send! [dlen 8])
-  ;; send! is the engine's write face for this channel (id, ext, bytes).
+(define (make-diag-session bus ch send! [dlen 8] [tx-id #x7E0] [rx-id #x7E8])
+  ;; send! is the engine's write face for this channel (id, ext, bytes);
+  ;; tx/rx are the diagnostic pair the seat speaks (classic defaults).
   (define view (make-canal-diag-bus bus ch send! "diag-tester"))
   (can-bus-open! view)
   (define opts (isotp-options 0 0 1000 0.002 dlen))
-  (define ep (make-isotp-endpoint view #x7E0 #x7E8 opts))
+  (define ep (make-isotp-endpoint view tx-id rx-id opts))
   (define client
     (make-uds-client
      (lambda (req cancel) (isotp-endpoint-send! ep req #:cancel cancel))
@@ -101,6 +102,75 @@
 (define sim-vin
   (map char->integer (string->list "CANALSIM000001")))
 
+;; OBD (ISO 15031) modes the sim answers over the same physical pair —
+;; requests arrive padded to the classic frame; replies carry the mode
+;; +0x40 echo. Mode 03 reports the DTC store's active entries in the
+;; 2-byte OBD form (the UDS 3-byte code's first two bytes ARE the OBD
+;; code for the P/C/B/U classes); mode 01 01 answers MIL off and the
+;; store's active count; RPM/speed are canned constants (an ECU at
+;; rest on a bench tells 0 and 0 — honest for a simulator).
+(define obd-supported-pids '(#x00 #x01 #x0C #x0D))
+
+(define (obd-pid-supported? pid)
+  (and (memq pid obd-supported-pids) #t))
+
+(define (obd-pid-bitmap)
+  ;; 4 data bytes, one bit per pid 1..32 (bit for pid N = byte N/8+1).
+  (for/fold ([bs (make-bytes 4 0)])
+            ([pid (in-list (cdr obd-supported-pids))])
+    (bytes-set! bs (quotient (sub1 pid) 8)
+                (bitwise-ior (bytes-ref bs (quotient (sub1 pid) 8))
+                             (arithmetic-shift 1 (remainder (sub1 pid) 8))))
+    bs))
+
+(define obd-visible-mask #x0D)
+;; OBD-visible = failed, pending or confirmed (the latent post-clear
+;; entries do not ride the OBD report).
+
+(define (sim-obd-reply req dtcs-box)
+  ;; Prefix matching: the client may pad the request to 8 bytes.
+  (define mode (and (pair? req) (first req)))
+  (define pid (and (pair? req) (>= (length req) 2) (second req)))
+  (define (active-dtcs)
+    (filter (lambda (e)
+              (not (zero? (bitwise-and (cdr e) obd-visible-mask))))
+            (unbox dtcs-box)))
+  (cond
+    ;; Mode 01: current data.
+    [(and (= mode #x01) (= pid #x00))
+     (cons #x41 (cons #x00 (bytes->list (obd-pid-bitmap))))]
+    [(and (= mode #x01) (= pid #x01))
+     ;; byte A: MIL off, DTC count in the low nibble.
+     (list #x41 #x01 (bitwise-and #x0F (length (active-dtcs)))
+           #x00 #x00 #x00)]
+    [(and (= mode #x01) (= pid #x0C))
+     ;; RPM = ((A*256)+B)/4; the sim answers 0 (a bench ECU at rest).
+     (list #x41 #x0C #x00 #x00)]
+    [(and (= mode #x01) (= pid #x0D))
+     (list #x41 #x0D #x00)]
+    [(and (= mode #x01) (obd-pid-supported? pid))
+     (list #x41 pid #x00 #x00 #x00 #x00)]
+    ;; Mode 03: stored DTCs, 2-byte OBD form.
+    [(= mode #x03)
+     (cons #x43
+           (cons (length (active-dtcs))
+                 (append-map (lambda (e)
+                               (list (arithmetic-shift (car e) -16)
+                                     (bitwise-and #xFF
+                                                  (arithmetic-shift
+                                                   (car e) -8))))
+                             (active-dtcs))))]
+    ;; Mode 04: clear — same store as the UDS clear.
+    [(= mode #x04)
+     (set-box! dtcs-box
+               (for/list ([e (in-list (unbox dtcs-box))])
+                 (cons (car e) #x50)))
+     (list #x44)]
+    ;; Mode 09 02: VIN (17 bytes, ISO-TP multi-frame on the wire).
+    [(and (= mode #x09) (= pid #x02))
+     (cons #x49 (cons #x02 (cons #x01 sim-vin)))]
+    [else #f]))
+
 ;; The DTC memory: an ordered (code . status) list. Status bits are
 ;; the ISO 14229 DTC status byte. Post-clear state is #x50 (neither
 ;; test completed since clear / this cycle).
@@ -146,6 +216,9 @@
              (define req (isotp-endpoint-receive! ep))
              (define reply
                (cond
+                 ;; OBD modes answer over the same pair (prefix match:
+                 ;; the client may pad to the classic frame).
+                 [(sim-obd-reply req dtcs-box)]
                  [(not (pair? req)) (list #x7F #x00 #x13)]
                  [(equal? req (list #x10 #x01)) (list #x50 #x01 #x00 #x00 #x00)]
                  [(equal? req (list #x10 #x03)) (list #x50 #x03 #x00 #x19 #x01 #xF4)]

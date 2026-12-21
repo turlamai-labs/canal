@@ -95,4 +95,12 @@
 ;; channel (virtual: vbus-push! tagged ch; socketcan: that channel's fd).
 ;; name: for diagnostics of the diagnostics.
 (define (make-canal-diag-bus bus ch send! [name "canal-diag"])
-  (canal-diag-bus name bus ch send! (box #f) (box #f) (box #f) (box 0)))
+  ;; The view joins the bus NOW: cursor at the current sequence, so the
+  ;; pump delivers only frames pushed after this view existed. A cursor
+  ;; of 0 replayed the whole retained ring into every fresh endpoint —
+  ;; stale requests re-triggered replies and stale answers mismatched
+  ;; the next exchange (found over the reopen race).
+  (define join-cursor
+    (sub1 (hash-ref (vbus-stats bus) 'nextSeq)))
+  (canal-diag-bus name bus ch send! (box #f) (box #f) (box #f)
+                  (box join-cursor)))

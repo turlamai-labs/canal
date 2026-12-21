@@ -79,6 +79,7 @@
          diag-state
          diag-close
          diag-dtc
+         diag-obd
          lin-open
          lin-state
          lin-stop
@@ -1348,7 +1349,7 @@
        (when (and (> sim 0) (zero? (hash-count (unbox socketcan-fds-box))))
          (set-box! diag-sim-box (start-sim-ecu! bus ch send! dlen)))
        (set-box! diag-session-box
-                 (make-diag-session bus ch send! dlen))
+                 (make-diag-session bus ch send! dlen txId rxId))
        (hasheq 'ok #t
                'sim (and (unbox diag-sim-box) #t)
                'txId txId 'rxId rxId 'ch ch 'dlen dlen
@@ -1461,6 +1462,92 @@
                'cleared (and (> clear 0) #t)
                'rows (parse-rows (hash-ref result 'payload))
                'phrase (and (> clear 0) (s l 'phrase-dtc-cleared)))))]
+
+  ;; The OBD face (ISO 15031) over the same diagnostic seat — physical
+  ;; addressing on the session's pair, requests padded to the classic
+  ;; frame. Answers decoded rows (labels, values, units); a mode the
+  ;; ECU does not support answers the stable key, never a hang.
+  [(POST "api/diag/obd" #:returns GValue)
+   (diag-obd [service GInt64] [pid GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (unbox diag-session-box))
+       (unless sess (raise-canal-error 'err-diag-closed))
+       (define result
+         (diag-session-send*
+          sess (append (list service pid) (make-list 6 #x00))))
+       (unless (hash-ref result 'positive)
+         (raise-canal-error 'err-obd-unsupported
+                            #:detail (hash-ref result 'nrcName
+                                               "ecu refused")))
+       (define payload (hash-ref result 'payload))
+       (define (row label value [unit #f])
+         (hasheq 'label label 'value value 'unit unit))
+       (define (obd-code->string b1 b2)
+         ;; 2-byte OBD DTC: b1[7:6] class P/C/B/U, b1[5:4] digit 1,
+         ;; b1[3:0] digit 2, b2 two hex digits — the display reads the
+         ;; nibbles as literal digits (0x0108 reads P0108).
+         (define classes "PCBU")
+         (format "~a~a~a~a"
+                 (string-ref classes
+                             (bitwise-and (arithmetic-shift b1 -6) #x03))
+                 (bitwise-and (arithmetic-shift b1 -4) #x0F)
+                 (bitwise-and b1 #x0F)
+                 (~r b2 #:base 16 #:min-width 2 #:pad-string "0")))
+       (define rows
+         (cond
+           [(= service #x01)
+            (case pid
+              [(#x00)
+               ;; four bitmap bytes, pid 1..32 (bit N-1 of byte N/8).
+               (list (row (s l 'obd-pids-supported)
+                          (format "0x~a"
+                                  (string-join
+                                   (for/list ([b (in-list (take (cdr payload) 4))])
+                                     (define h (number->string b 16))
+                                     (if (< (string-length h) 2)
+                                         (string-append "0" h) h))
+                                   ""))))]
+              [(#x01)
+               (define a (second payload))
+               (list (row (s l 'obd-mil)
+                          (if (bitwise-bit-set? a 7)
+                              (s l 'obd-mil-on) (s l 'obd-mil-off)))
+                     (row (s l 'obd-dtc-count)
+                          (bitwise-and a #x0F)))]
+              [(#x0C)
+               (list (row (s l 'obd-rpm)
+                          (/ (+ (* 256 (second payload)) (third payload)) 4)
+                          "rpm"))]
+              [(#x0D)
+               (list (row (s l 'obd-speed) (second payload) "km/h"))]
+              [else (list (row (s l 'obd-raw)
+                               (bytes->hex (list->bytes payload))))])]
+           [(= service #x03)
+            ;; payload after the SID: count byte, then 2-byte codes.
+            (define n (first payload))
+            (define codes
+              (for/list ([i (in-range n)])
+                (define off (+ 1 (* i 2)))
+                (obd-code->string (list-ref payload off)
+                                  (list-ref payload (add1 off)))))
+            (if (zero? n)
+                (list (row (s l 'obd-no-dtcs) #t))
+                (for/list ([c codes]) (row (s l 'obd-dtc) c)))]
+           [(= service #x04)
+            (list (row (s l 'obd-cleared) #t))]
+           [(and (= service #x09) (= pid #x02))
+            ;; payload after the SID: pid echo, count, then the VIN.
+            (list (row "VIN"
+                       (list->string
+                        (map integer->char (drop payload 2)))))]
+           [else (list (row (s l 'obd-raw)
+                            (bytes->hex (list->bytes payload))))]))
+       (hasheq 'ok #t
+               'service service 'pid pid
+               'rows rows
+               'raw (bytes->hex (list->bytes payload)))))]
 
   ;; ---- LIN (the P3 body-electronics bus) ------------------------------
   ;; Open the LIN seat: an explicit `path` loads that LDF (the agent
@@ -2033,6 +2120,43 @@
     (check-true (hash-ref dtc2 'cleared))
     (for ([row (hash-ref dtc2 'rows)])
       (check-equal? (hash-ref row 'status) #x50))
+    ;; OBD over the same seat: MIL status, stored codes in P-form,
+    ;; the VIN, and clear-through-mode-04 coherence.
+    (define obd-open2 (diag-open #x7E0 #x7E8 0 8 1 "en"))
+    (check-true (hash-ref obd-open2 'ok))
+    (define obd-mil (diag-obd 1 1 "en"))
+    (check-true (hash-ref obd-mil 'ok))
+    (check-true (if (findf (lambda (r)
+                             (and (equal? (hash-ref r 'label)
+                                          (s "en" 'obd-mil))
+                                  (equal? (hash-ref r 'value)
+                                          (s "en" 'obd-mil-off))))
+                           (hash-ref obd-mil 'rows))
+                    #t #f))
+    (define obd-dtcs (diag-obd 3 0 "en"))
+    (check-true (hash-ref obd-dtcs 'ok))
+    (check-true (if (findf (lambda (r)
+                             (equal? (hash-ref r 'value) "P0108"))
+                           (hash-ref obd-dtcs 'rows))
+                    #t #f))
+    (define obd-vin (diag-obd 9 2 "en"))
+    (check-true (hash-ref obd-vin 'ok))
+    (check-true (if (findf (lambda (r)
+                             (equal? (hash-ref r 'value) "CANALSIM000001"))
+                           (hash-ref obd-vin 'rows))
+                    #t #f))
+    (define obd-clear (diag-obd 4 0 "en"))
+    (check-true (hash-ref obd-clear 'ok))
+    (define obd-after (diag-obd 3 0 "en"))
+    (check-true (if (findf (lambda (r)
+                             (equal? (hash-ref r 'label)
+                                     (s "en" 'obd-no-dtcs)))
+                           (hash-ref obd-after 'rows))
+                    #t #f))
+    ;; An unsupported mode answers the stable key.
+    (check-equal? (hash-ref (diag-obd 2 0 "en") 'error-key)
+                  'err-obd-unsupported)
+    (check-true (hash-ref (diag-close "en") 'ok))
     ;; Replacing a session is the one-seat contract.
     (check-true (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'ok))
     (check-true (hash-ref (diag-close "en") 'ok))

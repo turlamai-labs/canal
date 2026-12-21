@@ -41,7 +41,7 @@ jobs:
       # diagnostics protocol layers — ISO-TP/UDS — shared with the
       # flasher seat).
       - name: Install diag
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/diag.git#4a0ad8d2a99cce2799569694f732c95726bd631b
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/diag.git#83331460b075835c6894fd0b52a6372bea561dac
 
       - name: Version consistency
         run: bash scripts/check-release-version.sh

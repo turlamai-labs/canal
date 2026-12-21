@@ -181,11 +181,16 @@
              ;; the canned VIN, and the DTC fault memory reads three
              ;; decoded rows through the engine's own ring.
              (define diag-ok? #f)
+             (define obd-ok? #f)
              (define dtc-ok? #f)
              (define diag-shot #f)
              (when connected?
                (webview-navigate wv (with-view-query url "diagnostics"))
                (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               ;; Let the page's own first-run connect finish first: it
+               ;; reaps sessions by the fresh-session contract, and the
+               ;; harness's diag-open must not race it.
+               (sleep 1.0)
                (define d-open (diag-open #x7E0 #x7E8 0 8 1 "en"))
                (when (hash-ref d-open 'ok #f)
                  (define d-vin (diag-send "22F190" "en"))
@@ -195,6 +200,8 @@
                                                (string-upcase
                                                 (hash-ref d-vin 'payload "")))
                                 #t #f)))
+                 (define d-obd (diag-obd 3 0 "en"))
+                 (set! obd-ok? (hash-ref d-obd 'ok #f))
                  (define d-dtc (diag-dtc 0 "en"))
                  (set! dtc-ok?
                        (and (hash-ref d-dtc 'ok #f)
@@ -247,6 +254,7 @@
                          (cons 'multichannel-tagged mc-tagged?)
                          (cons 'multichannel-capture (shot-ok? mc-shot))
                          (cons 'diagnostics-roundtrip diag-ok?)
+                         (cons 'diagnostics-obd obd-ok?)
                          (cons 'diagnostics-dtc dtc-ok?)
                          (cons 'diagnostics-capture (shot-ok? diag-shot))
                          (cons 'lin-running lin-ok?)

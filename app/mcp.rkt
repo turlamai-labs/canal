@@ -193,6 +193,12 @@
     (schema-of (hasheq 'clear (int-schema "1 = clear the memory before reading (default 0)"))
                '()))
    (tool-def
+    "canal_diag_obd"
+    "One OBD (ISO 15031) request over the diagnostic seat — physical addressing, request padded to the classic frame. service/pid as ints: (1,1) MIL+count, (1,12) RPM, (1,13) speed, (3,0) stored codes (P-form), (4,0) clear, (9,2) VIN. Answers decoded rows."
+    (schema-of (hasheq 'service (int-schema "OBD mode, e.g. 1 or 3")
+                       'pid (int-schema "PID for mode 1/9 (default 0)"))
+               '("service")))
+   (tool-def
     "canal_lin_open"
     "Open the LIN seat: an explicit .ldf path loads that network; an empty path runs the built-in sample. The virtual master polls the schedule table; responses come from signal init values with spec parity and checksums."
     (schema-of (hasheq 'path (str-schema "LDF file path (empty = built-in sample)"))
@@ -296,6 +302,8 @@
     [("canal_diag_state") (diag-state "en")]
     [("canal_diag_close") (diag-close "en")]
     [("canal_diag_dtc") (diag-dtc (arg-int args 'clear 0) "en")]
+    [("canal_diag_obd")
+     (diag-obd (arg-int args 'service 1) (arg-int args 'pid 0) "en")]
     [("canal_lin_open") (lin-open (arg-str args 'path "") "en")]
     [("canal_lin_state") (lin-state "en")]
     [("canal_lin_stop") (lin-stop "en")]

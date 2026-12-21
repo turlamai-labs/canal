@@ -149,6 +149,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/diag/obd"
+    },
+    {
+      "method": "POST",
       "path": "/api/lin/open"
     },
     {
@@ -577,6 +581,37 @@
         "parameters": [
           {
             "name": "clear",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagObd",
+        "parameters": [
+          {
+            "name": "service",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "pid",
             "type": {
               "kind": "scalar",
               "name": "Int64"
