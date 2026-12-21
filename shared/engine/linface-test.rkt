@@ -35,18 +35,28 @@
     (define n1 (hash-ref (lin-session-stats s) 'nextSeq))
     (sleep 1.0)
     (define n2 (hash-ref (lin-session-stats s) 'nextSeq))
-    ;; Three slots summing to 250 ms per round => ~12 frames/s; the
-    ;; 1 s window holds 8..16 under CI scheduling.
-    (check-true (<= 8 (- n2 n1) 16))
+    ;; Three slots summing to 250 ms per round => ~12 frames/s
+    ;; nominal. CI runners starve threads (macos especially): accept
+    ;; 2..24 in the 1 s window — the schedule advances and nothing
+    ;; runs away, precision lives in the deterministic unit tests.
+    (check-true (<= 2 (- n2 n1) 24)
+                (format "~a frames in 1s" (- n2 n1)))
     (stop-lin-session! s))
 
   (test-case "trace cursor discipline"
     (define s (make-lin-session))
     (sleep 0.3)
-    ;; First page of 2, then continue from the returned cursor.
+    ;; First page of 2, then continue from the returned cursor. The
+    ;; second page waits (bounded) for the schedule to advance — a
+    ;; starved CI runner may not have pushed new frames yet.
     (define-values (page1 c1 _s1) (lin-session-trace s -1 2))
     (check-equal? (length page1) 2)
-    (define-values (page2 c2 _s2) (lin-session-trace s c1 2))
+    (define-values (page2 c2 _s2)
+      (let retry ([n 0])
+        (define-values (p c sk) (lin-session-trace s c1 2))
+        (if (or (pair? p) (>= n 40))
+            (values p c sk)
+            (begin (sleep 0.1) (retry (add1 n))))))
     (check-true (pair? page2))
     (check-true (> c2 c1))
     ;; No frame repeats across pages.
