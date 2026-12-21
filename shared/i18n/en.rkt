@@ -92,6 +92,22 @@
    'lbl-diag-result "Result"
    'lbl-diag-payload "Payload / NRC"
 
+   ;; ---- LIN view ----
+   'nav-lin "LIN"
+   'lin-head "LIN — the master's schedule"
+   'lin-sample-note "built-in sample network (LDF)"
+   'btn-lin-open "Run"
+   'btn-lin-stop "Stop"
+   'phrase-lin-opened "The LIN master polls its schedule table."
+   'phrase-lin-stopped "The LIN master stopped; the ring froze."
+   'lbl-lin-seq "Seq"
+   'lbl-lin-id "Id"
+   'lbl-lin-pid "PID"
+   'lbl-lin-data "Data"
+   'lbl-lin-chk "Chk"
+   'lbl-lin-kind "Kind"
+   'lbl-diag-payload "Payload / NRC"
+
    ;; ---- simulate view ----
    'sim-restbus-head "Restbus — scheduled messages"
    'sim-stim-head "Stimulus — send a frame"
@@ -146,6 +162,10 @@
    'err-unexpected "Something failed inside the engine."
    'err-log-parse "This file is not a readable canal.log/1 log."
    'err-encode "Encoding failed: check the signal names and values."
+   'err-not-running "The bus is not running — connect first."
+   'err-ldf-parse "This file is not a readable LDF description."
+   'err-ldf-path "No LDF file at that path."
+   'err-lin-closed "No LIN session is open (lin open first)."
    'err-not-running "The bus is not running — connect first."
    'err-bad-id "The id does not fit the frame format (11-bit, or 29-bit extended)."
    'err-bad-dlc "Classic CAN carries at most 8 bytes."

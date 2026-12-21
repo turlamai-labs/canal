@@ -199,6 +199,32 @@
                    (printf "[verify] diagnostics screenshot = ~a\n" diag-shot))
                  (diag-close "en")))
 
+             ;; Gate 7: the LIN seat. Bootstrap contract (?view=lin),
+             ;; then the sample network over the routes: open, wait for
+             ;; the schedule to flow, verify a spec-parity protected id
+             ;; in the polled frames, capture, stop.
+             (define lin-ok? #f)
+             (define lin-shot #f)
+             (when connected?
+               (webview-navigate wv (with-view-query url "lin"))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (define l-open (lin-open "" "en"))
+               (when (hash-ref l-open 'ok #f)
+                 (sleep 1.0)
+                 (define l-t (lin-trace -1 100 "en"))
+                 (set! lin-ok?
+                       (and (hash-ref l-t 'ok #f)
+                            (> (length (hash-ref l-t 'frames '())) 2)
+                            (if (findf (lambda (f)
+                                         (= (hash-ref f 'protectedId) #x50))
+                                       (hash-ref l-t 'frames '()))
+                                #t #f)))
+                 (sleep 0.5)
+                 (set! lin-shot (webview-capture! wv))
+                 (when lin-shot
+                   (printf "[verify] lin screenshot = ~a\n" lin-shot))
+                 (lin-stop "en")))
+
              (set! verdicts
                    (list (cons 'page-loaded loaded?)
                          (cons 'url boot-url-ok?)
@@ -211,7 +237,9 @@
                          (cons 'multichannel-tagged mc-tagged?)
                          (cons 'multichannel-capture (shot-ok? mc-shot))
                          (cons 'diagnostics-roundtrip diag-ok?)
-                         (cons 'diagnostics-capture (shot-ok? diag-shot))))
+                         (cons 'diagnostics-capture (shot-ok? diag-shot))
+                         (cons 'lin-running lin-ok?)
+                         (cons 'lin-capture (shot-ok? lin-shot))))
              (webview-close wv))))
 
 (void (stop))

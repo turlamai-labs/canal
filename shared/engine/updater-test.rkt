@@ -54,7 +54,8 @@
                                           2
                                           'zip
                                           '()
-                                          #f))))
+                                          #f
+                                          'app))))
 
 (define payload (update-manifest->payload-bytes sample-manifest))
 

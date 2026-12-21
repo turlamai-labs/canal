@@ -125,7 +125,8 @@ cat > "$SCRIPT" <<'RKT'
                    (file-size path)
                    installer
                    '()
-                   #f))
+                   #f
+                   'app))
 
 ;; published-at: RFC 3339, second precision, UTC
 (define (published-at)

@@ -400,6 +400,91 @@ $('diagClose').addEventListener('click', function () {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
 
+// ---- LIN seat (the P3 body-electronics face) ----------------------------
+// A LIN is not a CAN: this seat owns its ring and its polling loop
+// (started on view entry, stopped on view exit). The cursor follows
+// the same discipline as the trace view: ask for frames after `next`,
+// keep the engine's cursor as the resume point.
+var LIN_POLL_MS = 100;
+var LIN_MAX_ROWS = 200;
+var linTimer = null;
+var linCursor = -1;
+
+function linRow(f) {
+  var tr = document.createElement('tr');
+  var tdTs = document.createElement('td');
+  var tdId = document.createElement('td');
+  var tdPid = document.createElement('td');
+  var tdData = document.createElement('td');
+  var tdChk = document.createElement('td');
+  var tdKind = document.createElement('td');
+  tdTs.textContent = (Math.round(f.ts * 10) / 10).toFixed(1);
+  tdId.textContent = '0x' + f.id.toString(16).toUpperCase();
+  tdPid.textContent = '0x' + f.protectedId.toString(16).toUpperCase();
+  tdData.textContent = hexSpaced(f.data || '');
+  tdChk.textContent = '0x' + f.checksum.toString(16).toUpperCase();
+  tdKind.textContent = f.kind || '';
+  tr.appendChild(tdTs); tr.appendChild(tdId); tr.appendChild(tdPid);
+  tr.appendChild(tdData); tr.appendChild(tdChk); tr.appendChild(tdKind);
+  var body = $('linBody');
+  body.appendChild(tr);
+  while (body.rows.length > LIN_MAX_ROWS) body.deleteRow(0);
+  var scroll = body.parentElement;
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+function linTick() {
+  glaze.api.linTrace({ after: linCursor, limit: 100, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) return;
+      if (resp.skipped > 0) {
+        // The ring passed the view by: resume from the oldest kept.
+        $('linBody').textContent = '';
+      }
+      (resp.frames || []).forEach(linRow);
+      linCursor = resp.next;
+    })
+    .catch(function () { /* seat closed between polls */ });
+}
+
+function startLinLoop() {
+  if (linTimer) return;
+  linTick();
+  linTimer = setInterval(linTick, LIN_POLL_MS);
+}
+
+function stopLinLoop() {
+  if (linTimer) { clearInterval(linTimer); linTimer = null; }
+}
+
+$('linOpen').addEventListener('click', function () {
+  glaze.api.linOpen({ path: $('linPath').value.trim(), lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+      $('linBody').textContent = '';
+      linCursor = -1;
+      var ldf = resp.lin && resp.lin.ldf;
+      $('linNote').textContent = resp.lin
+        ? (ldf.master + ' · ' + ldf.speed + ' kbps · '
+           + ldf.frames + ' fr · ' + resp.lin.schedule)
+        : t('lin-sample-note');
+      startLinLoop();
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('linStop').addEventListener('click', function () {
+  glaze.api.linStop({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+      $('linNote').textContent = '';
+      stopLinLoop();
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
 $('replayBtn').addEventListener('click', function () {
   glaze.api.replayStart({ path: '', lang: lang })
     .then(function (resp) {
@@ -603,7 +688,8 @@ var VIEWS = {
   signals: { nav: 'navSignals', sec: 'viewSignals' },
   adapters: { nav: 'navAdapters', sec: 'viewAdapters' },
   simulate: { nav: 'navSimulate', sec: 'viewSimulate' },
-  diagnostics: { nav: 'navDiagnostics', sec: 'viewDiagnostics' }
+  diagnostics: { nav: 'navDiagnostics', sec: 'viewDiagnostics' },
+  lin: { nav: 'navLin', sec: 'viewLin' }
 };
 
 function setView(name) {
@@ -615,6 +701,8 @@ function setView(name) {
   });
   if (name === 'signals') startSigLoop();
   else stopSigLoop();
+  if (name === 'lin') startLinLoop();
+  else stopLinLoop();
   if (name === 'adapters') refreshAdapters();
   if (name === 'simulate') refreshRestbus();
 }
@@ -1171,13 +1259,15 @@ function bootChannelsRequested() {
   } catch (e) { return 0; }
 }
 
-// Bootstrap query for the views: `?view=trace|signals|adapters` switches
-// the workbench view at boot — the acceptance affordance for the screens
-// (same contract as ?connect=1: never require a human click).
+// Bootstrap query for the views: `?view=trace|signals|adapters|simulate|
+// diagnostics|lin` switches the workbench view at boot — the acceptance
+// affordance for the screens (same contract as ?connect=1: never require
+// a human click).
 function bootViewRequested() {
   try {
     var v = new URLSearchParams(window.location.search).get('view');
-    return (v === 'trace' || v === 'signals' || v === 'adapters' || v === 'simulate')
+    return (v === 'trace' || v === 'signals' || v === 'adapters'
+            || v === 'simulate' || v === 'diagnostics' || v === 'lin')
       ? v : null;
   } catch (e) { return null; }
 }
@@ -1214,6 +1304,16 @@ Promise.all([
   $('lblDiagReq').textContent = t('lbl-diag-req');
   $('lblDiagResult').textContent = t('lbl-diag-result');
   $('lblDiagPayload').textContent = t('lbl-diag-payload');
+  $('navLin').textContent = t('nav-lin');
+  $('linHead').textContent = t('lin-head');
+  $('linNote').textContent = '';
+  $('linOpen').textContent = t('btn-lin-open');
+  $('linStop').textContent = t('btn-lin-stop');
+  $('lblLinId').textContent = t('lbl-lin-id');
+  $('lblLinPid').textContent = t('lbl-lin-pid');
+  $('lblLinData').textContent = t('lbl-lin-data');
+  $('lblLinChk').textContent = t('lbl-lin-chk');
+  $('lblLinKind').textContent = t('lbl-lin-kind');
   $('simRestbusHead').textContent = t('sim-restbus-head');
   $('simStimHead').textContent = t('sim-stim-head');
   $('lblPeriod').textContent = t('lbl-period');

@@ -11,6 +11,26 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **LIN 工作台座位（P3 车身电子主线）**: `shared/engine/lin.rkt`（受
+  保护标识/校验/响应编解码——PID 奇偶公式按规范公开向量钉死
+  P0=ID0^ID1^ID2^ID4、P1=¬(ID1^ID3^ID4^ID5)，增强含 PID、经典仅数
+  据，进位和取补）+ `shared/engine/ldf.rkt`（LDF 子集导入：协议
+  版本/速率/Nodes/Signals/Frames/Schedule_tables，多行与单行两种
+  块形、`;` 语句切分、未读节计数带首样本永不静默）+
+  `shared/engine/linface.rkt`（**虚拟 master 排程 runner**：跑 LDF
+  首个排程表，响应自信号 init 值按 LIN LSB-first 位序打包，协议
+  1.x 自动经典校验、2.x 增强；**独立 ring**——LIN 不是 CAN，座位
+  不随 CAN 总线生命周期回收）+ `api/lin/{open,state,stop,trace}`
+  （追加命令，空路径跑内置样例网络）+ 第六视图 LIN（路径输入/
+  Run/Stop/排程流表：Time/Id/PID/Data/Chk/Kind，游标轮询与 trace
+  同纪律）+ MCP canal_lin_{open,state,stop,trace}（33 工具）+
+  verify 第七腿（?view=lin + 路由驱动排程流验证含 PID 0x50 规范
+  奇偶抽查）。**顺手修复一个存量缺陷**：boot 视图白名单漏
+  diagnostics 与 lin，导致 verify 的 ?view= 截图实际落在 Trace 视
+  图——已在白名单收编两视图并重验截图。glaze pin 前移至 3d350ca
+  （update-artifact 规范签名定稿加 component 尾字段，测试与发布
+  脚本同步补 'app）。521 测试绿；schema 收编四追加命令、无 breaking。
+
 - **UDS 诊断控制台（P3 第一块产品面）**: `shared/engine/diagface.rkt`
   + `api/diag/{open,send,state,close}`（追加命令）+ 第五视图
   Diagnostics。**一个座位一个诊断会话**：tester endpoint 经 diagbus

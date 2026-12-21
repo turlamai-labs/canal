@@ -25,7 +25,7 @@ jobs:
       # Family pin: the tagged glaze release this slice was built against
       # (same pin as the bitsmith/termpilot pipelines at v0.19.0).
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)

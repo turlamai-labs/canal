@@ -188,6 +188,21 @@
    (tool-def
     "canal_diag_close" "Close the diagnostic session (and the simulated ECU)." (schema-of (hasheq) '()))
    (tool-def
+    "canal_lin_open"
+    "Open the LIN seat: an explicit .ldf path loads that network; an empty path runs the built-in sample. The virtual master polls the schedule table; responses come from signal init values with spec parity and checksums."
+    (schema-of (hasheq 'path (str-schema "LDF file path (empty = built-in sample)"))
+               '()))
+   (tool-def
+    "canal_lin_state" "The LIN session state (open, LDF summary, ring health)." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_lin_stop" "Stop the LIN master; the ring freezes." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_lin_trace"
+    "LIN frames after a cursor (seq > after), oldest first — the same cursor contract as canal_trace."
+    (schema-of (hasheq 'after (int-schema "Resume after this seq (default -1)")
+                       'limit (int-schema "Max frames 1..500 (default 200)"))
+               '()))
+   (tool-def
     "canal_dbc_load_sample"
     "Load the built-in synthetic demo database." (schema-of (hasheq) '()))
    (tool-def
@@ -275,6 +290,11 @@
     [("canal_diag_send") (diag-send (arg-str args 'request "") "en")]
     [("canal_diag_state") (diag-state "en")]
     [("canal_diag_close") (diag-close "en")]
+    [("canal_lin_open") (lin-open (arg-str args 'path "") "en")]
+    [("canal_lin_state") (lin-state "en")]
+    [("canal_lin_stop") (lin-stop "en")]
+    [("canal_lin_trace")
+     (lin-trace (arg-int args 'after -1) (arg-int args 'limit 200) "en")]
     [("canal_dbc_load_sample") (dbc-load-sample "en")]
     [("canal_dbc_state") (dbc-state "en")]
     [else (error "unknown tool: ~a" name)]))
@@ -425,6 +445,33 @@
                                 (hasheq 'name "canal_stop"
                                         'arguments (hasheq)))))
   (check-true (hash-ref stopped 'ok))
+
+  ;; The LIN face: the sample network over the same stdio boundary —
+  ;; open, watch the schedule flow, stop.
+  (define l-open (payload (call "tools/call"
+                                (hasheq 'name "canal_lin_open"
+                                        'arguments (hasheq)))))
+  (check-true (hash-ref l-open 'ok))
+  (sleep 0.25)
+  (define l-trace (payload (call "tools/call"
+                                 (hasheq 'name "canal_lin_trace"
+                                         'arguments (hasheq 'limit 50)))))
+  (check-true (hash-ref l-trace 'ok))
+  (check-true (> (length (hash-ref l-trace 'frames)) 2))
+  ;; Frames carry protected ids and checksums (spec parity visible:
+  ;; the sample's id 16 answers PID 0x50).
+  (check-true (if (findf (lambda (f)
+                           (= (hash-ref f 'protectedId) #x50))
+                         (hash-ref l-trace 'frames))
+                  #t #f))
+  (define l-state (payload (call "tools/call"
+                                 (hasheq 'name "canal_lin_state"
+                                         'arguments (hasheq)))))
+  (check-true (hash-ref l-state 'open))
+  (define l-stopped (payload (call "tools/call"
+                                   (hasheq 'name "canal_lin_stop"
+                                           'arguments (hasheq)))))
+  (check-true (hash-ref l-stopped 'ok))
   ;; An unknown tool answers isError with the message, never a crash.
   (define bad (call "tools/call" (hasheq 'name "nope" 'arguments (hasheq))))
   (check-true (hash-ref (hash-ref bad 'result) 'isError))

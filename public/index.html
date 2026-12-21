@@ -56,6 +56,7 @@
     <a href="#" id="navAdapters">Adapters</a>
     <a href="#" id="navSimulate">Simulate</a>
     <a href="#" id="navDiagnostics">Diagnostics</a>
+    <a href="#" id="navLin">LIN</a>
   </nav>
 
   <main class="main">
@@ -294,6 +295,43 @@
                 </tr>
               </thead>
               <tbody id="diagBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- LIN view (P3): the body-electronics bus on its own ring — run
+         the built-in sample network or an LDF from disk, watch the
+         master poll its schedule table (protected ids, enhanced or
+         classic checksums, init-value responses). A LIN is not a CAN:
+         the seat lives independently of the CAN bus controls above. -->
+    <div class="view" id="viewLin" hidden>
+      <section class="panel" aria-label="LIN master schedule">
+        <div class="panel-head">
+          <span id="linHead">LIN</span>
+          <span style="flex:1"></span>
+          <span style="font-weight:400;color:var(--muted)" id="linNote"></span>
+        </div>
+        <div class="panel-body">
+          <div class="stim-row">
+            <input id="linPath" placeholder="/path/to/network.ldf" style="width:260px">
+            <button class="primary" id="linOpen">Run</button>
+            <button id="linStop">Stop</button>
+          </div>
+          <div class="trace-scroll" style="max-height:420px;margin-top:10px">
+            <table class="trace">
+              <thead>
+                <tr>
+                  <th class="c-ts">Time ms</th>
+                  <th class="c-id" id="lblLinId">Id</th>
+                  <th class="c-name" id="lblLinPid">PID</th>
+                  <th class="c-data" id="lblLinData">Data</th>
+                  <th class="c-dlc" id="lblLinChk">Chk</th>
+                  <th class="c-name" id="lblLinKind">Kind</th>
+                </tr>
+              </thead>
+              <tbody id="linBody"></tbody>
             </table>
           </div>
         </div>

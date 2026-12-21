@@ -92,6 +92,21 @@
    'lbl-diag-result "结果"
    'lbl-diag-payload "载荷 / NRC"
 
+   ;; ---- LIN 视图 ----
+   'nav-lin "LIN"
+   'lin-head "LIN——主节点的排程表"
+   'lin-sample-note "内置样例网络（LDF）"
+   'btn-lin-open "运行"
+   'btn-lin-stop "停止"
+   'phrase-lin-opened "LIN 主节点开始轮询排程表。"
+   'phrase-lin-stopped "LIN 主节点已停止，环已冻结。"
+   'lbl-lin-seq "序号"
+   'lbl-lin-id "标识"
+   'lbl-lin-pid "保护标识"
+   'lbl-lin-data "数据"
+   'lbl-lin-chk "校验"
+   'lbl-lin-kind "类型"
+
    ;; ---- 仿真视图 ----
    'sim-restbus-head "Restbus——调度报文"
    'sim-stim-head "刺激——发送一帧"
@@ -147,6 +162,9 @@
    'err-log-parse "这个文件不是可读的 canal.log/1 日志。"
    'err-encode "编码失败：请检查信号名与取值。"
    'err-not-running "总线未运行——请先连接。"
+   'err-ldf-parse "该文件不是可读的 LDF 描述文件。"
+   'err-ldf-path "该路径下没有 LDF 文件。"
+   'err-lin-closed "LIN 会话未打开（请先 lin open）。"
    'err-bad-id "id 超出帧格式（11 位，或 29 位扩展）。"
    'err-bad-dlc "经典 CAN 最多 8 字节。"
    'err-bad-dlc-fd "CAN FD 最多 64 字节。"

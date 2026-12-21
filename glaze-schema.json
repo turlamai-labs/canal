@@ -142,6 +142,22 @@
     {
       "method": "POST",
       "path": "/api/diag/close"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lin/open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lin/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lin/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/lin/trace"
     }
   ],
   "schema": {
@@ -657,6 +673,95 @@
         "errors": [],
         "name": "i18nStrings",
         "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "linOpen",
+        "parameters": [
+          {
+            "name": "path",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "linState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "linStop",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "linTrace",
+        "parameters": [
+          {
+            "name": "after",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "limit",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
           {
             "name": "lang",
             "type": {

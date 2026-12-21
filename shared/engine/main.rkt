@@ -31,6 +31,9 @@
          "dbcview.rkt"
          "diagface.rkt"
          "frame.rkt"
+         "ldf.rkt"
+         "lin.rkt"
+         "linface.rkt"
          "log.rkt"
          "socketcan.rkt"
          "updater.rkt")
@@ -73,7 +76,11 @@
          diag-open
          diag-send
          diag-state
-         diag-close)
+         diag-close
+         lin-open
+         lin-state
+         lin-stop
+         lin-trace)
 
 (define canal-app-id "com.turlamai.canal")
 (define app-version "0.1.0")
@@ -328,6 +335,19 @@
   (when cur
     (custodian-shutdown-all (first cur))
     (set-box! seq-box #f)))
+
+;; ---- LIN session (the P3 LIN seat) -----------------------------------------
+;; One LIN workbench seat: a virtual master running an LDF schedule
+;; over its OWN ring — a LIN is not a CAN, so the session lives
+;; independently of the CAN bus lifecycle (reconnects do not reap it).
+;; One session at a time; opening again replaces (the seat rule).
+(define lin-box (box #f))
+
+(define (stop-lin-if-active!)
+  (define sess (unbox lin-box))
+  (when sess
+    (stop-lin-session! sess)
+    (set-box! lin-box #f)))
 
 ;; ---- schedule ----------------------------------------------------------------
 
@@ -1369,6 +1389,81 @@
                'closed (and was-open #t)
                'phrase (s l 'phrase-diag-closed))))]
 
+  ;; ---- LIN (the P3 body-electronics bus) ------------------------------
+  ;; Open the LIN seat: an explicit `path` loads that LDF (the agent
+  ;; face); an empty path runs the built-in sample network — the family
+  ;; pattern of the sample booting with the app. The virtual master
+  ;; polls the LDF's first schedule table; responses come from the
+  ;; LDF's signal init values with spec parity and checksums.
+  [(POST "api/lin/open" #:returns GValue)
+   (lin-open [path GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define raw
+         (if (positive? (string-length path))
+             (begin
+               (unless (file-exists? path)
+                 (raise-canal-error 'err-ldf-path #:detail path))
+               (with-handlers
+                   ([exn:fail?
+                     (lambda (e)
+                       (raise-canal-error 'err-ldf-parse
+                                          #:detail (exn-message e)))])
+                 (file->bytes path)))
+             (sample-ldf-bytes)))
+       (stop-lin-if-active!)
+       (define sess
+         (with-handlers
+             ([exn:fail?
+               (lambda (e)
+                 (raise-canal-error 'err-ldf-parse
+                                    #:detail (exn-message e)))])
+           (make-lin-session raw)))
+       (set-box! lin-box sess)
+       (hasheq 'ok #t
+               'lin (lin-session-summary sess)
+               'phrase (s l 'phrase-lin-opened))))]
+
+  ;; The seat's status face (session + ring health).
+  [(POST "api/lin/state" #:returns GValue)
+   (lin-state [lang GString "en"])
+   (let ()
+     (define sess (unbox lin-box))
+     (hasheq 'ok #t
+             'open (and sess #t)
+             'lin (and sess (lin-session-summary sess))
+             'ring (and sess (lin-session-stats sess))))]
+
+  ;; Stop the seat (the master stops polling; the ring freezes).
+  [(POST "api/lin/stop" #:returns GValue)
+   (lin-stop [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define was-open (and (unbox lin-box) #t))
+       (stop-lin-if-active!)
+       (hasheq 'ok #t
+               'closed (and was-open #t)
+               'phrase (s l 'phrase-lin-stopped))))]
+
+  ;; LIN frames with seq > after, oldest first — the same cursor
+  ;; contract as bus/trace (the views share the polling discipline).
+  [(POST "api/lin/trace" #:returns GValue)
+   (lin-trace [after GInt64 -1] [limit GInt64 200] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define sess (unbox lin-box))
+       (unless sess (raise-canal-error 'err-lin-closed))
+       (define clamped
+         (max 1 (min 500 (if (exact-positive-integer? limit) limit 200))))
+       (define-values (rows next skipped)
+         (lin-session-trace sess after clamped))
+       (hasheq 'ok #t
+               'frames rows
+               'next next
+               'skipped skipped)))]
+
   )
 
 (module+ test
@@ -1860,6 +1955,43 @@
     (check-false (hash-ref (diag-state "en") 'open))
     (check-equal? (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'error-key)
                   'err-not-running)
+
+    ;; ---- LIN seat (the body-electronics bus, independent ring) ---------
+    ;; The sample network boots on the empty path; the master polls its
+    ;; schedule; checksums verify; the seat survives a CAN reconnect
+    ;; (a LIN is not a CAN); stop freezes the ring; bad paths are
+    ;; stable errors.
+    (define l-open (lin-open "" "en"))
+    (check-true (hash-ref l-open 'ok))
+    (check-equal? (hash-ref (hash-ref (hash-ref l-open 'lin) 'ldf) 'master)
+                  "CEM")
+    (sleep 0.3)
+    (define l-t (lin-trace -1 100 "en"))
+    (check-true (hash-ref l-t 'ok))
+    (check-true (> (length (hash-ref l-t 'frames)) 2))
+    ;; Every row's checksum verifies against its protected id.
+    (for ([row (hash-ref l-t 'frames)])
+      (check-true
+       (lin-checksum-ok? (hash-ref row 'protectedId)
+                         (bytes->list (hex->bytes (hash-ref row 'data)))
+                         (hash-ref row 'checksum)
+                         (string->symbol (hash-ref row 'kind)))))
+    ;; Cursor discipline: the next page continues from `next`.
+    (define l-t2 (lin-trace (hash-ref l-t 'next) 100 "en"))
+    (check-true (>= (hash-ref l-t2 'next) (hash-ref l-t 'next)))
+    ;; The seat is independent of the CAN bus lifecycle.
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    (check-true (hash-ref (lin-state "en") 'open))
+    ;; Stop closes the seat; trace then answers the stable key (the
+    ;; ring-freeze contract itself lives in the linface tests).
+    (check-true (hash-ref (lin-stop "en") 'ok))
+    (check-false (hash-ref (lin-state "en") 'open))
+    (check-equal? (hash-ref (lin-trace -1 100 "en") 'error-key)
+                  'err-lin-closed)
+    ;; A bad path is a stable error, never a crash.
+    (check-equal? (hash-ref (lin-open "/no/such/file.ldf" "en") 'error-key)
+                  'err-ldf-path)
 
     ;; ---- explicit-path DBC face (the agent twin of dbc/open) -------------
     (define dbp (dbc-open-path (path->string demo-dbc-path) "en"))
