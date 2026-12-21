@@ -11,6 +11,21 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **家族诊断绑定（P3 第一块产品面地基）**: `shared/engine/diagbus.rkt`
+  ——拉环↔推监听桥。家族 `diag` 包（新仓 github.com/turlamai/diag）的
+  ISO-TP/UDS 层说 gen:can-bus（推监听），Canal 引擎是拉环（游标轮
+  询）；本适配器为每个视图起一个泵线程，从私有游标轮询环并把每个保
+  留帧交给监听器——家族协议栈跑在 trace/记录器/统计所见的**同一个
+  环**上（一个引擎、一份真源，诊断也不例外）。自发送落环回流（同
+  模拟段语义：发送者听见自己；ISO-TP 端点按 rx id 过滤，请求 id 永远
+  不是响应 id，回声天然无害）。每视图独立监听槽与游标（两个端点=
+  两个视图共读一环）；can-bus-dispose! 停泵（独立 custodian）。测试：
+  环上 ISO-TP 单帧+多帧双向、ch 通道分离（全帧带 ch 标签）、虚拟总
+  线上完整 UDS 事务（会话控制+DID 读、响应路径强制多帧）、FD dlen 64
+  走统一帧模型（FC 帧按经典 8 字节发射=endpoint 血统行为，锚进测
+  试）、dispose 停泵。CI 增钉 diag 家族依赖（同 glaze/dbc 模式）。
+  416 测试绿。
+
 - **多通道总线（P2.5 收官）**: 通道成为帧的一等属性——`frame` 增
   `ch` 字段（连接表中的位置；单通道面恒 0；ASC 导入按文件原值保
   真），贯穿环、游标、trace、统计、日志与重放。**`api/bus/connect-

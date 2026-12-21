@@ -37,6 +37,12 @@ jobs:
       - name: Install dbc
         run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
+      # Family pin: the diag commit this slice was built against (the
+      # diagnostics protocol layers — ISO-TP/UDS — shared with the
+      # flasher seat).
+      - name: Install diag
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/diag.git#4a0ad8d2a99cce2799569694f732c95726bd631b
+
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 
