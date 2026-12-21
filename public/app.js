@@ -471,6 +471,51 @@ $('obdSpeed').addEventListener('click', function () { obdQuery(0x01, 0x0D); });
 $('obdDtcs').addEventListener('click', function () { obdQuery(0x03, 0); });
 $('obdVin').addEventListener('click', function () { obdQuery(0x09, 0x02); });
 
+// The ODX symbol layer: load (path or sample), list services, push a
+// service's static request into the console input (dynamic positions
+// answer 00 — the operator fills them).
+var odxCurrent = null;
+
+function odxFill(services) {
+  var sel = $('odxServices');
+  sel.textContent = '';
+  (services || []).forEach(function (svc) {
+    var opt = document.createElement('option');
+    opt.value = svc.request || '';
+    opt.textContent = svc.name + (svc.semantic ? ' · ' + svc.semantic : '')
+                    + (svc.request ? ' · ' + svc.request : '');
+    sel.appendChild(opt);
+  });
+  odxCurrent = services || [];
+}
+
+function odxLoad(path) {
+  var call = path
+    ? glaze.api.odxOpenPath({ path: path, lang: lang })
+    : glaze.api.odxLoadSample({ lang: lang });
+  call.then(function (resp) {
+    if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+    setStatus(resp.phrase);
+    glaze.api.odxServices({ layer: '', lang: lang })
+      .then(function (dir) {
+        if (!dir.ok) { setStatus(dir.error, dir.detail); return; }
+        odxFill(dir.services);
+      });
+  })
+  .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+}
+
+$('odxLoad').addEventListener('click', function () {
+  odxLoad($('odxPath').value.trim());
+});
+$('odxSample').addEventListener('click', function () { odxLoad(''); });
+$('odxToConsole').addEventListener('click', function () {
+  var sel = $('odxServices');
+  if (!sel.value) return;
+  $('diagReq').value = sel.value;
+  $('diagReq').focus();
+});
+
 // ---- LIN seat (the P3 body-electronics face) ----------------------------
 // A LIN is not a CAN: this seat owns its ring and its polling loop
 // (started on view entry, stopped on view exit). The cursor follows
@@ -1385,6 +1430,9 @@ Promise.all([
   $('obdSpeed').textContent = t('btn-obd-speed');
   $('obdDtcs').textContent = t('btn-obd-dtcs');
   $('obdVin').textContent = t('btn-obd-vin');
+  $('odxLoad').textContent = t('btn-odx-load');
+  $('odxSample').textContent = t('btn-odx-sample');
+  $('odxToConsole').textContent = t('odx-to-console');
   $('navLin').textContent = t('nav-lin');
   $('linHead').textContent = t('lin-head');
   $('linNote').textContent = '';

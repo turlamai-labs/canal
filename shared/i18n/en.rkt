@@ -117,6 +117,15 @@
    'obd-cleared "Cleared"
    'obd-raw "Raw"
    'err-obd-unsupported "The ECU does not answer this OBD mode."
+   'phrase-odx-loaded "ODX description loaded; the console reads its services."
+   'err-odx-path "No ODX file at that path."
+   'err-odx-parse "This file is not a readable ODX description."
+   'err-odx-empty "No ODX description is loaded (odx open first)."
+   'err-odx-layer "No such layer in the loaded ODX description."
+   'odx-sample-note "built-in sample ODX (door ECU)"
+   'btn-odx-load "Load ODX"
+   'btn-odx-sample "Sample"
+   'odx-to-console "To console"
 
    ;; ---- LIN view ----
    'nav-lin "LIN"

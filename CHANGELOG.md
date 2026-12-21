@@ -11,6 +11,20 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **ODX 符号层（P3 诊断目录）+ 家族包 `odx` 立项（github.com/turlamai/
+  odx，082d8b2，AGPL-3.0）**: 纯 Racket ISO 22901 2.x 读取器——
+  DIAG-LAYER-CONTAINER 的 BASE/ECU 变体、DIAG-SERVICE 目录（短名/
+  请求响应引用/语义）、REQUEST/RESPONSE 参数布局（语义/字节位/位长；
+  CODED-CONST 定值、VALUE/RESERVED 动态）；**编码面** odx-service-
+  request 按字节跨度大端铺静态请求（动态参数 00 占位并报告字节位
+  置）；未读元素计数带首样本。Canal 集成：追加命令 api/odx/{open-
+  path,load-sample,state,services}（内置门控 ECU 样例：ReadVIN/
+  WriteDID）；诊断视图 ODX 行（路径加载/样例/服务下拉/送入控制台，
+  服务静态请求直填 console 输入）；MCP canal_odx_{open_path,
+  load_sample,state,services}（39 工具）。ODX 是纯数据：不建会话、
+  不随总线回收（与 DBC 对 trace 的关系同构）。CDD（Vector 私有二
+  进制）如实排期后置——无公开规范不硬猜。
+
 - **OBD 面（ISO 15031 over 同一诊断座位）**: `api/diag/obd`（追加命令，
   service/pid 为参）——物理寻址、请求填充至经典帧；模式 01（MIL/确
   认数、转速、车速、PID 支持位图）、03（存储码 **P 码形**：b1[7:6]

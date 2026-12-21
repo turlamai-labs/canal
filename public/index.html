@@ -325,6 +325,15 @@
             <button class="quiet" id="obdDtcs">Stored codes</button>
             <button class="quiet" id="obdVin">VIN</button>
           </div>
+          <!-- The ODX symbol layer: load a description (or the sample),
+               pick a service, send its request through the console. -->
+          <div class="stim-row" style="margin-top:14px">
+            <input id="odxPath" placeholder="/path/to/description.odx" style="width:240px">
+            <button class="quiet" id="odxLoad">Load ODX</button>
+            <button class="quiet" id="odxSample">Sample</button>
+            <select id="odxServices" aria-label="ODX services"></select>
+            <button class="quiet" id="odxToConsole">To console</button>
+          </div>
         </div>
       </section>
     </div>

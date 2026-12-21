@@ -199,6 +199,20 @@
                        'pid (int-schema "PID for mode 1/9 (default 0)"))
                '("service")))
    (tool-def
+    "canal_odx_open_path"
+    "Load an ODX (ISO 22901) diagnostic description from an explicit path; the console and agents read its service directory."
+    (schema-of (hasheq 'path (str-schema "ODX file path"))
+               '("path")))
+   (tool-def
+    "canal_odx_load_sample" "Load the built-in sample ODX description (door ECU: ReadVIN, WriteDID)." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_odx_state" "The loaded ODX state: version, layer/service counts, layer names." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_odx_services"
+    "A layer's service directory with each service's static request hex and dynamic byte positions (empty layer = first)."
+    (schema-of (hasheq 'layer (str-schema "Layer short name (default first)"))
+               '()))
+   (tool-def
     "canal_lin_open"
     "Open the LIN seat: an explicit .ldf path loads that network; an empty path runs the built-in sample. The virtual master polls the schedule table; responses come from signal init values with spec parity and checksums."
     (schema-of (hasheq 'path (str-schema "LDF file path (empty = built-in sample)"))
@@ -304,6 +318,10 @@
     [("canal_diag_dtc") (diag-dtc (arg-int args 'clear 0) "en")]
     [("canal_diag_obd")
      (diag-obd (arg-int args 'service 1) (arg-int args 'pid 0) "en")]
+    [("canal_odx_open_path") (odx-open-path (arg-str args 'path "") "en")]
+    [("canal_odx_load_sample") (odx-load-sample "en")]
+    [("canal_odx_state") (odx-state "en")]
+    [("canal_odx_services") (odx-services (arg-str args 'layer "") "en")]
     [("canal_lin_open") (lin-open (arg-str args 'path "") "en")]
     [("canal_lin_state") (lin-state "en")]
     [("canal_lin_stop") (lin-stop "en")]
@@ -514,6 +532,27 @@
                                    (hasheq 'name "canal_lin_stop"
                                            'arguments (hasheq)))))
   (check-true (hash-ref l-stopped 'ok))
+
+  ;; The ODX symbol layer over the same stdio boundary: sample loads,
+  ;; the directory answers static requests, state says loaded.
+  (define ox (payload (call "tools/call"
+                            (hasheq 'name "canal_odx_load_sample"
+                                    'arguments (hasheq)))))
+  (check-true (hash-ref ox 'ok))
+  (define ox-dir (payload (call "tools/call"
+                                 (hasheq 'name "canal_odx_services"
+                                         'arguments (hasheq)))))
+  (check-true (hash-ref ox-dir 'ok))
+  (check-equal? (hash-ref ox-dir 'layer) "DoorBase")
+  (check-true (if (findf (lambda (x)
+                           (and (equal? (hash-ref x 'name) "ReadVIN")
+                                (equal? (hash-ref x 'request) "22F190")))
+                         (hash-ref ox-dir 'services))
+                  #t #f))
+  (define ox-state (payload (call "tools/call"
+                                  (hasheq 'name "canal_odx_state"
+                                          'arguments (hasheq)))))
+  (check-true (hash-ref ox-state 'loaded))
   ;; An unknown tool answers isError with the message, never a crash.
   (define bad (call "tools/call" (hasheq 'name "nope" 'arguments (hasheq))))
   (check-true (hash-ref (hash-ref bad 'result) 'isError))

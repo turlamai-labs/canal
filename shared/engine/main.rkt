@@ -19,6 +19,7 @@
          glaze/types
          diag/isotp/codec
          (only-in diag/support exn:diag?)
+         odx
          racket/file
          racket/format
          racket/list
@@ -80,6 +81,10 @@
          diag-close
          diag-dtc
          diag-obd
+         odx-open-path
+         odx-load-sample
+         odx-state
+         odx-services
          lin-open
          lin-state
          lin-stop
@@ -361,6 +366,77 @@
   (when sess
     (stop-lin-session! sess)
     (set-box! lin-box #f)))
+
+;; ---- ODX database (the P3 symbol layer for diagnostics) -------------
+;; The loaded ODX description: a service directory the console reads
+;; from (DBC is to trace what ODX is to diagnostics). One database at
+;; a time; it is pure data, so it survives bus reconnects (unlike the
+;; diag session — a database is not a session).
+(define odx-box (box #f))
+
+;; The built-in sample: a door-ECU base variant with a VIN read, a
+;; DID write (one dynamic byte) and a session-control echo — enough to
+;; tell the story on the first run (family pattern: sample boots).
+(define (odx-sample-bytes)
+  (string->bytes/utf-8
+   #<<ODXSAMPLE
+<?xml version="1.0" encoding="UTF-8"?>
+<ODX MODEL-VERSION="2.0.1">
+  <DIAG-LAYER-CONTAINER ID="DLC1" SHORT-NAME="DoorECU">
+    <BASE-VARIANTS>
+      <BASE-VARIANT ID="BV1" SHORT-NAME="DoorBase">
+        <DIAG-COMMS>
+          <DIAG-SERVICE ID="DS1" SHORT-NAME="ReadVIN">
+            <SEMANTIC>DATA-READ</SEMANTIC>
+            <REQUEST-REF ID-REF="RQ1"/>
+            <RESPONSE-REF ID-REF="RS1"/>
+          </DIAG-SERVICE>
+          <DIAG-SERVICE ID="DS2" SHORT-NAME="WriteDID">
+            <SEMANTIC>DATA-WRITE</SEMANTIC>
+            <REQUEST-REF ID-REF="RQ2"/>
+            <RESPONSE-REF ID-REF="RS1"/>
+          </DIAG-SERVICE>
+        </DIAG-COMMS>
+        <REQUESTS>
+          <REQUEST ID="RQ1" SHORT-NAME="ReadVINReq">
+            <PARAMS>
+              <PARAM SEMANTIC="SERVICE-ID" BYTE-POSITION="0" BIT-LENGTH="8">
+                <CODED-CONST><VALUE>22</VALUE></CODED-CONST>
+              </PARAM>
+              <PARAM SEMANTIC="ID" BYTE-POSITION="1" BIT-LENGTH="16">
+                <CODED-CONST><VALUE>F190</VALUE></CODED-CONST>
+              </PARAM>
+            </PARAMS>
+          </REQUEST>
+          <REQUEST ID="RQ2" SHORT-NAME="WriteDIDReq">
+            <PARAMS>
+              <PARAM SEMANTIC="SERVICE-ID" BYTE-POSITION="0" BIT-LENGTH="8">
+                <CODED-CONST><VALUE>2E</VALUE></CODED-CONST>
+              </PARAM>
+              <PARAM SEMANTIC="ID" BYTE-POSITION="1" BIT-LENGTH="16">
+                <CODED-CONST><VALUE>F190</VALUE></CODED-CONST>
+              </PARAM>
+              <PARAM SEMANTIC="DATA" BYTE-POSITION="3" BIT-LENGTH="8">
+                <VALUE/>
+              </PARAM>
+            </PARAMS>
+          </REQUEST>
+        </REQUESTS>
+        <RESPONSES>
+          <RESPONSE ID="RS1" SHORT-NAME="OK">
+            <PARAMS>
+              <PARAM SEMANTIC="SERVICE-ID" BYTE-POSITION="0" BIT-LENGTH="8">
+                <CODED-CONST><VALUE>62</VALUE></CODED-CONST>
+              </PARAM>
+            </PARAMS>
+          </RESPONSE>
+        </RESPONSES>
+      </BASE-VARIANT>
+    </BASE-VARIANTS>
+  </DIAG-LAYER-CONTAINER>
+</ODX>
+ODXSAMPLE
+))
 
 ;; ---- schedule ----------------------------------------------------------------
 
@@ -1607,6 +1683,84 @@
                'closed (and was-open #t)
                'phrase (s l 'phrase-lin-stopped))))]
 
+  ;; ---- ODX (the diagnostic symbol layer) ------------------------------
+  ;; Load an ODX description from an explicit path (the agent face;
+  ;; the dialog face can ride a later slice). Pure data: no session,
+  ;; survives bus reconnects.
+  [(POST "api/odx/open-path" #:returns GValue)
+   (odx-open-path [path GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (unless (and (positive? (string-length path)) (file-exists? path))
+         (raise-canal-error 'err-odx-path #:detail path))
+       (define db
+         (with-handlers
+             ([exn:fail?
+               (lambda (e)
+                 (raise-canal-error 'err-odx-parse
+                                    #:detail (exn-message e)))])
+           (read-odx-bytes (file->bytes path))))
+       (set-box! odx-box db)
+       (hasheq 'ok #t
+               'odx (odx-db-summary db)
+               'layers (map odx-layer-short-name (odx-db-layers db))
+               'phrase (s l 'phrase-odx-loaded))))]
+
+  ;; The built-in sample description (family pattern: sample boots).
+  [(POST "api/odx/load-sample" #:returns GValue)
+   (odx-load-sample [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define db (read-odx-bytes (odx-sample-bytes)))
+       (set-box! odx-box db)
+       (hasheq 'ok #t
+               'odx (odx-db-summary db)
+               'layers (map odx-layer-short-name (odx-db-layers db))
+               'phrase (s l 'phrase-odx-loaded))))]
+
+  ;; The loaded-database state.
+  [(POST "api/odx/state" #:returns GValue)
+   (odx-state [lang GString "en"])
+   (let ()
+     (define db (unbox odx-box))
+     (hasheq 'ok #t
+             'loaded (and db #t)
+             'odx (and db (odx-db-summary db))
+             'layers (if db (map odx-layer-short-name (odx-db-layers db))
+                         '())))]
+
+  ;; A layer's service directory with the static request bytes the
+  ;; console sends (dynamic positions ride along for highlighting).
+  [(POST "api/odx/services" #:returns GValue)
+   (odx-services [layer GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define db (unbox odx-box))
+       (unless db (raise-canal-error 'err-odx-empty))
+       (define layers (odx-db-layers db))
+       (define target
+         (or (findf (lambda (l)
+                      (equal? (odx-layer-short-name l) layer))
+                    layers)
+             (and (string=? layer "") (pair? layers) (first layers))))
+       (unless target (raise-canal-error 'err-odx-layer #:detail layer))
+       (define services
+         (for/list ([svc (in-list (odx-layer-services target))])
+           (define name (first svc))
+           (define-values (bytes* dynamic)
+             (with-handlers ([exn:fail? (lambda (_e) (values #f '()))])
+               (odx-service-request db (odx-layer-short-name target)
+                                    name)))
+           (hasheq 'name name
+                   'semantic (fourth svc)
+                   'request (and bytes* (bytes->hex (list->bytes bytes*)))
+                   'dynamic dynamic)))
+       (hasheq 'ok #t
+               'layer (odx-layer-short-name target)
+               'services services)))]
+
   ;; LIN frames with seq > after, oldest first — the same cursor
   ;; contract as bus/trace (the views share the polling discipline).
   [(POST "api/lin/trace" #:returns GValue)
@@ -2156,6 +2310,33 @@
     ;; An unsupported mode answers the stable key.
     (check-equal? (hash-ref (diag-obd 2 0 "en") 'error-key)
                   'err-obd-unsupported)
+    ;; ---- ODX symbol layer --------------------------------------------
+    ;; The sample description loads, lists its layer and services,
+    ;; encodes static requests, reports dynamic positions; a missing
+    ;; database or layer answers the stable keys.
+    (define ox-s (odx-load-sample "en"))
+    (check-true (hash-ref ox-s 'ok))
+    (check-equal? (hash-ref ox-s 'layers) '("DoorBase"))
+    (define ox-dir (odx-services "" "en"))
+    (check-true (hash-ref ox-dir 'ok))
+    (check-equal? (hash-ref ox-dir 'layer) "DoorBase")
+    (define ox-read (findf (lambda (x)
+                             (equal? (hash-ref x 'name) "ReadVIN"))
+                           (hash-ref ox-dir 'services)))
+    (check-true (and ox-read #t))
+    (check-equal? (hash-ref ox-read 'request) "22F190")
+    (check-equal? (hash-ref ox-read 'dynamic) '())
+    (define ox-write (findf (lambda (x)
+                              (equal? (hash-ref x 'name) "WriteDID"))
+                            (hash-ref ox-dir 'services)))
+    (check-equal? (hash-ref ox-write 'request) "2EF19000")
+    (check-equal? (hash-ref ox-write 'dynamic) '(3))
+    ;; The database survives bus cycles; state says loaded.
+    (check-true (hash-ref (odx-state "en") 'loaded))
+    (check-equal? (hash-ref (odx-open-path "/no/such.odx" "en") 'error-key)
+                  'err-odx-path)
+    (check-equal? (hash-ref (odx-services "Nope" "en") 'error-key)
+                  'err-odx-layer)
     (check-true (hash-ref (diag-close "en") 'ok))
     ;; Replacing a session is the one-seat contract.
     (check-true (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'ok))

@@ -117,6 +117,15 @@
    'obd-cleared "已清除"
    'obd-raw "原始"
    'err-obd-unsupported "ECU 不应答该 OBD 模式。"
+   'phrase-odx-loaded "ODX 描述已加载，控制台读取其服务目录。"
+   'err-odx-path "该路径下没有 ODX 文件。"
+   'err-odx-parse "该文件不是可读的 ODX 描述。"
+   'err-odx-empty "未加载 ODX 描述（请先加载）。"
+   'err-odx-layer "已加载的 ODX 描述中没有该层。"
+   'odx-sample-note "内置样例 ODX（门控 ECU）"
+   'btn-odx-load "加载 ODX"
+   'btn-odx-sample "样例"
+   'odx-to-console "送入控制台"
 
    ;; ---- LIN 视图 ----
    'nav-lin "LIN"
