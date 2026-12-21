@@ -11,6 +11,29 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **DTC Fault Memory 面板（P3 诊断深化第一块）**: `api/diag/dtc`（追加
+  命令）——读按状态掩码（19 02 FF）、clear=1 先清（14 FF FF FF）再
+  重读；行带 ISO 14229 状态位解码（TF/TFCOC/PDTC/CONF/TNCSLC/
+  TFSLC/TNCTOC/WIR 缩写）。内置模拟 ECU 的故障存储从单条布尔升级
+  为**三条有序库**（0x010870 活动故障 0x2F / 0x020911 存储 0x28 /
+  0x03041A 潜伏 0x50），掩码过滤按位与实现，0x19 0x0A 应答全部支
+  持码，0x14 清除后全部转 0x50 清后态，未知子功能答 NRC 0x12；罐
+  头码带引擎侧含义注记（真实 ECU 只答码与状态，名字答 #f）。
+  UI：诊断视图转写表下新增 Read DTCs / Clear memory + 故障表（码/
+  状态位解码/含义）；MCP 增 canal_diag_dtc（34 工具）；verify 诊断
+  腿扩 diagnostics-dtc 判定（16 判定）。**诊断收发超时修复（verify 三连挂起的根因）**：
+  diag 包的 isotp-endpoint-receive! 无自身超时（取消令牌制），
+  uds-send 的 P2/P2* 计时只对 pendingNRC 生效——丢一条回复，
+  diag-session-send 就永久自旋（在 webview 负载时序下可复现）。
+  修复：diagface 给每次请求配 P2+P2* 预算（6 s）的 cancel 令牌，
+  到期抛族包中性 exn:diag，main.rkt 路由面包裹为稳定键
+  err-diag-timeout（边界纪律）；同时 sim ECU 服务循环加事务级
+  容错——单次交换失败（迟到的流控制）跳过续服，不再静默死线程
+  把座位变成哑巴。修复后 verify 三连全过零假判定。修复：19 02 FF 是三字节请
+  求（初版子句按四字节写答了 NRC 0x12）。顺手清掉 en.rkt 一处
+  lbl-diag-payload 重复键（LIN 批次插入时残留，Racket hash 后者
+  覆盖故无行为差异）。
+
 - **LIN 工作台座位（P3 车身电子主线）**: `shared/engine/lin.rkt`（受
   保护标识/校验/响应编解码——PID 奇偶公式按规范公开向量钉死
   P0=ID0^ID1^ID2^ID4、P1=¬(ID1^ID3^ID4^ID5)，增强含 PID、经典仅数

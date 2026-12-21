@@ -297,6 +297,25 @@
               <tbody id="diagBody"></tbody>
             </table>
           </div>
+          <!-- The fault memory under the console: read by status mask,
+               clear, decode the ISO status bits. The sim's canned codes
+               carry their meanings; a real ECU answers codes alone. -->
+          <div class="stim-row" style="margin-top:14px">
+            <button id="dtcRead">Read DTCs</button>
+            <button id="dtcClear">Clear memory</button>
+          </div>
+          <div class="trace-scroll" style="max-height:260px;margin-top:10px">
+            <table class="trace">
+              <thead>
+                <tr>
+                  <th class="c-id" id="lblDtcCode">DTC</th>
+                  <th class="c-dlc" id="lblDtcStatus">Status</th>
+                  <th class="c-data" id="lblDtcMeaning">Meaning</th>
+                </tr>
+              </thead>
+              <tbody id="dtcBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
     </div>

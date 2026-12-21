@@ -400,6 +400,48 @@ $('diagClose').addEventListener('click', function () {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
 
+// The DTC fault memory under the console: one read renders the rows
+// (code, decoded status bits, the sim's canned meaning when it has
+// one); clear re-reads through the same face.
+function dtcRender(rows) {
+  var body = $('dtcBody');
+  body.textContent = '';
+  if (!rows || !rows.length) {
+    var tr = document.createElement('tr');
+    var td = document.createElement('td');
+    td.colSpan = 3;
+    td.textContent = t('dtc-empty');
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  rows.forEach(function (r) {
+    var tr = document.createElement('tr');
+    var tdCode = document.createElement('td');
+    var tdSt = document.createElement('td');
+    var tdMean = document.createElement('td');
+    tdCode.textContent = r.code;
+    tdSt.textContent = '0x' + r.status.toString(16).toUpperCase()
+                     + ' · ' + r.statusText;
+    tdMean.textContent = r.name || '—';
+    tr.appendChild(tdCode); tr.appendChild(tdSt); tr.appendChild(tdMean);
+    body.appendChild(tr);
+  });
+}
+
+function dtcRead(clear) {
+  glaze.api.diagDtc({ clear: clear ? 1 : 0, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      if (resp.phrase) setStatus(resp.phrase);
+      dtcRender(resp.rows);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+}
+
+$('dtcRead').addEventListener('click', function () { dtcRead(false); });
+$('dtcClear').addEventListener('click', function () { dtcRead(true); });
+
 // ---- LIN seat (the P3 body-electronics face) ----------------------------
 // A LIN is not a CAN: this seat owns its ring and its polling loop
 // (started on view entry, stopped on view exit). The cursor follows
@@ -1304,6 +1346,11 @@ Promise.all([
   $('lblDiagReq').textContent = t('lbl-diag-req');
   $('lblDiagResult').textContent = t('lbl-diag-result');
   $('lblDiagPayload').textContent = t('lbl-diag-payload');
+  $('dtcRead').textContent = t('btn-dtc-read');
+  $('dtcClear').textContent = t('btn-dtc-clear');
+  $('lblDtcCode').textContent = t('lbl-dtc-code');
+  $('lblDtcStatus').textContent = t('lbl-dtc-status');
+  $('lblDtcMeaning').textContent = t('lbl-dtc-meaning');
   $('navLin').textContent = t('nav-lin');
   $('linHead').textContent = t('lin-head');
   $('linNote').textContent = '';

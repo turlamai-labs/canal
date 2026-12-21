@@ -18,6 +18,7 @@
          glaze/api-macros
          glaze/types
          diag/isotp/codec
+         (only-in diag/support exn:diag?)
          racket/file
          racket/format
          racket/list
@@ -77,6 +78,7 @@
          diag-send
          diag-state
          diag-close
+         diag-dtc
          lin-open
          lin-state
          lin-stop
@@ -329,6 +331,16 @@
         (vbus-push! (session-bus (current)) id data
                     #:extended? extended? #:ch ch
                     #:kind (if (> (bytes-length data) 8) 'fd 'classic)))))
+
+;; The route's timeout wrapper: the diag family's neutral exn:diag
+;; (raised when a response misses the P2+P2* budget) becomes the
+;; product's stable key here — the boundary discipline.
+(define (diag-session-send* sess payload)
+  (with-handlers
+      ([exn:diag?
+        (lambda (e)
+          (raise-canal-error 'err-diag-timeout #:detail (exn-message e)))])
+    (diag-session-send sess payload)))
 
 (define (stop-seq-if-active!)
   (define cur (unbox seq-box))
@@ -1356,7 +1368,7 @@
        (unless (and payload (positive? (bytes-length payload)))
          (raise-canal-error 'err-bad-hex))
        (define result
-         (diag-session-send sess (bytes->list payload)))
+         (diag-session-send* sess (bytes->list payload)))
        (hasheq 'ok #t
                'request (string-upcase request)
                'positive (hash-ref result 'positive)
@@ -1388,6 +1400,67 @@
        (hasheq 'ok #t
                'closed (and was-open #t)
                'phrase (s l 'phrase-diag-closed))))]
+
+  ;; The DTC Fault Memory face: read by status mask (0x19 0x02 0xFF),
+  ;; optionally clear first (0x14 FF FF FF) and re-read. Rows carry the
+  ;; decoded status bits; the sim's canned codes carry their names
+  ;; (a real ECU answers codes and statuses alone — names answer #f).
+  [(POST "api/diag/dtc" #:returns GValue)
+   (diag-dtc [clear GInt64 0] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (unbox diag-session-box))
+       (unless sess (raise-canal-error 'err-diag-closed))
+       (define sim-running? (and (unbox diag-sim-box) #t))
+       ;; ISO 14229 DTC status bit abbreviations, bit 0 to bit 7.
+       (define bit-names
+         '("TF" "TFCOC" "PDTC" "CONF" "TNCSLC" "TFSLC" "TNCTOC" "WIR"))
+       (define (status-text st)
+         (string-join
+          (for/fold ([set-bits '()])
+                    ([i (in-range 8)])
+            (if (zero? (bitwise-and st (arithmetic-shift 1 i)))
+                set-bits
+                (cons (list-ref bit-names i) set-bits)))
+          " "))
+       (define (hex6 n)
+         (define h (number->string n 16))
+         (string-append "0x"
+                        (if (< (string-length h) 6)
+                            (string-append (make-string (- 6 (string-length h))
+                                                        #\0)
+                                           h)
+                            h)))
+       (define (parse-rows payload)
+         ;; payload after the SID: sub, mask, then (code hi mid lo status)*
+         (let group ([rest (drop payload 2)] [rows '()])
+           (if (null? rest)
+               (reverse rows)
+               (let ([g (take rest (min 4 (length rest)))])
+                 (define code (+ (* 65536 (first g)) (* 256 (second g))
+                                 (third g)))
+                 (group (drop rest (length g))
+                        (cons (hasheq 'code (hex6 code)
+                                      'status (fourth g)
+                                      'statusText (status-text (fourth g))
+                                      'name (and sim-running?
+                                                 (hash-ref sim-dtc-names
+                                                           code #f)))
+                              rows))))))
+       (when (> clear 0)
+         (define cleared (diag-session-send* sess '(#x14 #xFF #xFF #xFF)))
+         (unless (hash-ref cleared 'positive)
+           (raise-canal-error 'err-unexpected
+                              #:detail (s l 'note-dtc-clear-failed))))
+       (define result (diag-session-send* sess '(#x19 #x02 #xFF)))
+       (unless (hash-ref result 'positive)
+         (raise-canal-error 'err-unexpected
+                            #:detail (hash-ref result 'nrcName "read failed")))
+       (hasheq 'ok #t
+               'cleared (and (> clear 0) #t)
+               'rows (parse-rows (hash-ref result 'payload))
+               'phrase (and (> clear 0) (s l 'phrase-dtc-cleared)))))]
 
   ;; ---- LIN (the P3 body-electronics bus) ------------------------------
   ;; Open the LIN seat: an explicit `path` loads that LDF (the agent
@@ -1944,11 +2017,29 @@
     ;; State says the session is live; bad hex is refused.
     (check-true (hash-ref (diag-state "en") 'open))
     (check-equal? (hash-ref (diag-send "XYZ" "en") 'error-key) 'err-bad-hex)
+    ;; The DTC fault memory: three canned codes with ISO statuses; the
+    ;; mask read decodes the bits; clear moves every status to 0x50.
+    (define dtc1 (diag-dtc 0 "en"))
+    (check-true (hash-ref dtc1 'ok))
+    (check-equal? (length (hash-ref dtc1 'rows)) 3)
+    (define dtc-row1 (first (hash-ref dtc1 'rows)))
+    (check-equal? (hash-ref dtc-row1 'code) "0x010870")
+    (check-equal? (hash-ref dtc-row1 'status) #x2F)
+    (check-true (if (regexp-match? "TF" (hash-ref dtc-row1 'statusText)) #t #f))
+    (check-equal? (hash-ref dtc-row1 'name)
+                  "Motor position sensor plausibility")
+    (define dtc2 (diag-dtc 1 "en"))
+    (check-true (hash-ref dtc2 'ok))
+    (check-true (hash-ref dtc2 'cleared))
+    (for ([row (hash-ref dtc2 'rows)])
+      (check-equal? (hash-ref row 'status) #x50))
     ;; Replacing a session is the one-seat contract.
     (check-true (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'ok))
     (check-true (hash-ref (diag-close "en") 'ok))
     (check-false (hash-ref (diag-state "en") 'open))
     (check-equal? (hash-ref (diag-send "1003" "en") 'error-key)
+                  'err-diag-closed)
+    (check-equal? (hash-ref (diag-dtc 0 "en") 'error-key)
                   'err-diag-closed)
     ;; A stopped bus reaps the diagnostic session with itself.
     (check-true (hash-ref (bus-stop "en") 'ok))

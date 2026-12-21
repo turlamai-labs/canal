@@ -14,6 +14,7 @@
          racket/list
          diag/isotp/codec
          diag/isotp/endpoint
+         diag/support
          diag/transport/can-bus
          diag/uds/protocol
          "bus.rkt"
@@ -24,7 +25,8 @@
          diag-session-send
          diag-session-close
          start-sim-ecu!
-         stop-sim-ecu!)
+         stop-sim-ecu!
+         sim-dtc-names)
 
 ;; tester-view / ecu-side-view: the two adapter views; client: the UDS
 ;; client pair; open?: session lifecycle.
@@ -50,29 +52,74 @@
 ;; truth): positive with the payload-after-SID hex, or the NRC code and
 ;; its ISO name — a negative response is DATA for the console, never an
 ;; error (the seat shows what the ECU said).
+;;
+;; The receive wait carries the caller's deadline: uds-send's timing is
+;; advisory, the endpoint's receive has none of its own, so a lost
+;; response would spin forever. A cancel token enforces the P2+P2*
+;; budget; expiry raises the family's neutral exn:diag (the product
+;; wraps it into its stable key at the route boundary).
+(define diag-response-timeout-ms 6000)
+
 (define (diag-session-send s request-bytes)
-  (with-handlers
-      ([exn:fail:uds?
-        (lambda (e)
-          (hasheq 'positive #f
-                  'nrc (exn:fail:uds-nrc e)
-                  'nrcName (and (exn:fail:uds-nrc e)
-                                (nrc-name (exn:fail:uds-nrc e)))
-                  'detail (exn-message e)))])
-    (define sid (and (pair? request-bytes) (first request-bytes)))
-    (define payload
-      (uds-require-positive (diag-session-client s) request-bytes))
-    (hasheq 'positive #t
-            'service (and sid (uds-service-name sid))
-            'payload payload)))
+  (define cancel (make-cancel-token))
+  (define killer
+    (thread
+     (lambda ()
+       (sleep (/ diag-response-timeout-ms 1000.0))
+       (cancel-token! cancel))))
+  (define result
+    (with-handlers
+        ([exn:diag:cancelled?
+          (lambda (_e)
+            (raise (exn:diag
+                    (format "No diagnostic response within ~a ms."
+                            diag-response-timeout-ms)
+                    (current-continuation-marks))))]
+         [exn:fail:uds?
+          (lambda (e)
+            (hasheq 'positive #f
+                    'nrc (exn:fail:uds-nrc e)
+                    'nrcName (and (exn:fail:uds-nrc e)
+                                  (nrc-name (exn:fail:uds-nrc e)))
+                    'detail (exn-message e)))])
+      (define sid (and (pair? request-bytes) (first request-bytes)))
+      (define payload
+        (uds-require-positive (diag-session-client s) request-bytes
+                              #:cancel cancel))
+      (hasheq 'positive #t
+              'service (and sid (uds-service-name sid))
+              'payload payload)))
+  (kill-thread killer)
+  result)
 
 ;; ---- the built-in simulated ECU ------------------------------------------------
-;; Canned by design: VIN-ish DID, one DTC, seed/key with the test key.
-;; The DTC clears and does not come back until the next session —
-;; honest for a simulator, documented as such.
+;; Canned by design: VIN-ish DID, a three-entry DTC memory with real
+;; status bits, seed/key with the test key. The DTCs clear (statuses
+;; go to the post-clear state) and do not come back until the next
+;; session — honest for a simulator, documented as such.
 
 (define sim-vin
   (map char->integer (string->list "CANALSIM000001")))
+
+;; The DTC memory: an ordered (code . status) list. Status bits are
+;; the ISO 14229 DTC status byte. Post-clear state is #x50 (neither
+;; test completed since clear / this cycle).
+(define sim-dtcs-initial
+  (list (cons #x010870 #x2F)   ; active: failed + this cycle + pending
+        (cons #x020911 #x28)   ; stored: confirmed, not failing now
+        (cons #x03041A #x50))) ; latent: never ran this cycle
+
+;; Engine-side names for the canned codes (only the sim's rows carry
+;; them; a real ECU answers codes and statuses alone).
+(define sim-dtc-names
+  (hash #x010870 "Motor position sensor plausibility"
+        #x020911 "Battery voltage out of range"
+        #x03041A "Seat mirror adjustment stalled"))
+
+(define (dtc-code-bytes code)
+  (list (arithmetic-shift code -16)
+        (bitwise-and #xFF (arithmetic-shift code -8))
+        (bitwise-and #xFF code)))
 
 (struct sim-ecu (view endpoint cust) #:transparent)
 
@@ -82,42 +129,75 @@
   (define opts (isotp-options 0 0 1000 0.002 dlen))
   (define ep (make-isotp-endpoint view #x7E8 #x7E0 opts))
   (define seed-box (box #f))
-  (define dtc-box (box #t))
+  (define dtcs-box (box sim-dtcs-initial))
   (define cust (make-custodian))
   (define thd
     (parameterize ([current-custodian cust])
       (thread
        (lambda ()
          (let serve ()
-           (define req (isotp-endpoint-receive! ep))
-           (define reply
-             (cond
-               [(not (pair? req)) (list #x7F #x00 #x13)]
-               [(equal? req (list #x10 #x01)) (list #x50 #x01 #x00 #x00 #x00)]
-               [(equal? req (list #x10 #x03)) (list #x50 #x03 #x00 #x19 #x01 #xF4)]
-               [(equal? req (list #x3E #x00)) (list #x7E #x00)]
-               [(equal? req (list #x11 #x01)) (list #x51 #x01)]
-               [(equal? req (list #x22 #xF1 #x90))
-                (cons #x62 (append '(#xF1 #x90) sim-vin))]
-               [(equal? req (list #x27 #x01))
-                (define seed '(#x12 #x34 #x56 #x78))
-                (set-box! seed-box seed)
-                (cons #x67 (cons #x01 seed))]
-               [(and (= (length req) 6) (= (first req) #x27) (= (second req) #x02))
-                (define key (list-tail req 2))
-                (if (equal? key (sim-key (unbox seed-box)))
-                    (list #x67 #x02)
-                    (list #x7F #x27 #x35))]
-               [(and (= (length req) 3) (= (first req) #x19))
-                (if (unbox dtc-box)
-                    (list #x59 #x02 #x2F #x01 #x08 #x70 #x2F)
-                    (list #x59 #x02 #x00))]
-               [(equal? req (list #x14 #xFF #xFF #xFF))
-                (set-box! dtc-box #f)
-                (list #x54)]
-               [(= (first req) #x22) (list #x7F #x22 #x31)]
-               [else (list #x7F (first req) #x11)]))
-           (isotp-endpoint-send! ep reply)
+           ;; One failed transaction (a late flow control, a dropped
+           ;; frame) must not kill the ECU: skip it, keep serving — a
+           ;; simulator that dies silently is dishonest, one that drops
+           ;; a bad exchange is not.
+           (with-handlers
+               ([exn:fail?
+                 (lambda (_e) (serve))])
+             (define req (isotp-endpoint-receive! ep))
+             (define reply
+               (cond
+                 [(not (pair? req)) (list #x7F #x00 #x13)]
+                 [(equal? req (list #x10 #x01)) (list #x50 #x01 #x00 #x00 #x00)]
+                 [(equal? req (list #x10 #x03)) (list #x50 #x03 #x00 #x19 #x01 #xF4)]
+                 [(equal? req (list #x3E #x00)) (list #x7E #x00)]
+                 [(equal? req (list #x11 #x01)) (list #x51 #x01)]
+                 [(equal? req (list #x22 #xF1 #x90))
+                  (cons #x62 (append '(#xF1 #x90) sim-vin))]
+                 [(equal? req (list #x27 #x01))
+                  (define seed '(#x12 #x34 #x56 #x78))
+                  (set-box! seed-box seed)
+                  (cons #x67 (cons #x01 seed))]
+                 [(and (= (length req) 6) (= (first req) #x27) (= (second req) #x02))
+                  (define key (list-tail req 2))
+                  (if (equal? key (sim-key (unbox seed-box)))
+                      (list #x67 #x02)
+                      (list #x7F #x27 #x35))]
+                 ;; ReadDTCInformation 0x02: report by status mask.
+                 [(and (= (length req) 3) (= (first req) #x19)
+                       (= (second req) #x02))
+                  (define mask (third req))
+                  (define rows
+                    (filter (lambda (e)
+                              (not (zero? (bitwise-and (cdr e) mask))))
+                            (unbox dtcs-box)))
+                  (cons #x59
+                        (cons #x02
+                              (cons #xFF
+                                    (append-map
+                                     (lambda (e)
+                                       (append (dtc-code-bytes (car e))
+                                               (list (cdr e))))
+                                     rows))))]
+                 ;; ReadDTCInformation 0x0A: report supported DTCs.
+                 [(equal? req (list #x19 #x0A))
+                  (cons #x59
+                        (cons #x0A
+                              (append-map
+                               (lambda (e)
+                                 (append (dtc-code-bytes (car e))
+                                         (list (cdr e))))
+                               (unbox dtcs-box))))]
+                 [(and (= (first req) #x19))
+                  (list #x7F #x19 #x12)]
+                 ;; ClearDiagnosticInformation: all statuses to post-clear.
+                 [(equal? req (list #x14 #xFF #xFF #xFF))
+                  (set-box! dtcs-box
+                            (for/list ([e (in-list (unbox dtcs-box))])
+                              (cons (car e) #x50)))
+                  (list #x54)]
+                 [(= (first req) #x22) (list #x7F #x22 #x31)]
+                 [else (list #x7F (first req) #x11)]))
+             (isotp-endpoint-send! ep reply))
            (serve))))))
   (void thd)
   (sim-ecu view ep cust))

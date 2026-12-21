@@ -145,6 +145,10 @@
     },
     {
       "method": "POST",
+      "path": "/api/diag/dtc"
+    },
+    {
+      "method": "POST",
       "path": "/api/lin/open"
     },
     {
@@ -554,6 +558,30 @@
         "errors": [],
         "name": "diagClose",
         "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagDtc",
+        "parameters": [
+          {
+            "name": "clear",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
           {
             "name": "lang",
             "type": {

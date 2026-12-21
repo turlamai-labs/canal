@@ -177,9 +177,11 @@
 
              ;; Gate 6: the diagnostics console. Same bootstrap contract
              ;; (?view=diagnostics), then a route-driven round trip: the
-             ;; session opens with the simulated ECU and a DID read
-             ;; answers the canned VIN through the engine's own ring.
+             ;; session opens with the simulated ECU, a DID read answers
+             ;; the canned VIN, and the DTC fault memory reads three
+             ;; decoded rows through the engine's own ring.
              (define diag-ok? #f)
+             (define dtc-ok? #f)
              (define diag-shot #f)
              (when connected?
                (webview-navigate wv (with-view-query url "diagnostics"))
@@ -192,6 +194,14 @@
                             (if (regexp-match? "43414E414C53494D"
                                                (string-upcase
                                                 (hash-ref d-vin 'payload "")))
+                                #t #f)))
+                 (define d-dtc (diag-dtc 0 "en"))
+                 (set! dtc-ok?
+                       (and (hash-ref d-dtc 'ok #f)
+                            (= (length (hash-ref d-dtc 'rows '())) 3)
+                            (if (findf (lambda (r)
+                                         (equal? (hash-ref r 'code) "0x010870"))
+                                       (hash-ref d-dtc 'rows '()))
                                 #t #f)))
                  (sleep 1.0)
                  (set! diag-shot (webview-capture! wv))
@@ -237,6 +247,7 @@
                          (cons 'multichannel-tagged mc-tagged?)
                          (cons 'multichannel-capture (shot-ok? mc-shot))
                          (cons 'diagnostics-roundtrip diag-ok?)
+                         (cons 'diagnostics-dtc dtc-ok?)
                          (cons 'diagnostics-capture (shot-ok? diag-shot))
                          (cons 'lin-running lin-ok?)
                          (cons 'lin-capture (shot-ok? lin-shot))))

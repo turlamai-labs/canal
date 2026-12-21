@@ -79,6 +79,7 @@
    'phrase-connected-channels "Connected ~a channel(s); the ring is live."
    'err-bad-channel "No such channel in this session (connect more, or send on a live one)."
    'err-diag-closed "No diagnostic session is open (diag open first)."
+   'err-diag-timeout "No diagnostic response within the P2/P2* budget."
    'err-bad-dlen "The data length is 8 or a legal CAN FD length (12 16 20 24 32 48 64)."
    'phrase-diag-opened "Diagnostic session open; the console speaks UDS."
    'phrase-diag-closed "Diagnostic session closed."
@@ -91,6 +92,14 @@
    'lbl-diag-req "Request"
    'lbl-diag-result "Result"
    'lbl-diag-payload "Payload / NRC"
+   'btn-dtc-read "Read DTCs"
+   'btn-dtc-clear "Clear memory"
+   'phrase-dtc-cleared "Diagnostic fault memory cleared; statuses re-read."
+   'note-dtc-clear-failed "The ECU refused the clear request."
+   'lbl-dtc-code "DTC"
+   'lbl-dtc-status "Status"
+   'lbl-dtc-meaning "Meaning"
+   'dtc-empty "No stored diagnostic trouble codes match the mask."
 
    ;; ---- LIN view ----
    'nav-lin "LIN"
@@ -106,7 +115,6 @@
    'lbl-lin-data "Data"
    'lbl-lin-chk "Chk"
    'lbl-lin-kind "Kind"
-   'lbl-diag-payload "Payload / NRC"
 
    ;; ---- simulate view ----
    'sim-restbus-head "Restbus — scheduled messages"

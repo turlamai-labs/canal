@@ -188,6 +188,11 @@
    (tool-def
     "canal_diag_close" "Close the diagnostic session (and the simulated ECU)." (schema-of (hasheq) '()))
    (tool-def
+    "canal_diag_dtc"
+    "Read the DTC fault memory by status mask (0x19 02 FF); clear=1 clears first (0x14 FF FF FF) and re-reads. Rows carry decoded ISO status bits; the simulated ECU's canned codes carry their meanings."
+    (schema-of (hasheq 'clear (int-schema "1 = clear the memory before reading (default 0)"))
+               '()))
+   (tool-def
     "canal_lin_open"
     "Open the LIN seat: an explicit .ldf path loads that network; an empty path runs the built-in sample. The virtual master polls the schedule table; responses come from signal init values with spec parity and checksums."
     (schema-of (hasheq 'path (str-schema "LDF file path (empty = built-in sample)"))
@@ -290,6 +295,7 @@
     [("canal_diag_send") (diag-send (arg-str args 'request "") "en")]
     [("canal_diag_state") (diag-state "en")]
     [("canal_diag_close") (diag-close "en")]
+    [("canal_diag_dtc") (diag-dtc (arg-int args 'clear 0) "en")]
     [("canal_lin_open") (lin-open (arg-str args 'path "") "en")]
     [("canal_lin_state") (lin-state "en")]
     [("canal_lin_stop") (lin-stop "en")]
@@ -416,6 +422,34 @@
                                   (hasheq 'name "canal_diag_close"
                                           'arguments (hasheq)))))
   (check-true (hash-ref d-closed 'ok))
+
+  ;; The DTC fault memory face: read decodes the sim's canned memory;
+  ;; clear moves every status to the post-clear state. (The stop above
+  ;; reaped the previous session with its bus — reconnect first.)
+  (define reconnected (payload (call "tools/call"
+                                     (hasheq 'name "canal_connect"
+                                             'arguments (hasheq)))))
+  (check-true (hash-ref reconnected 'ok))
+  (define d2-open (payload (call "tools/call"
+                                 (hasheq 'name "canal_diag_open"
+                                         'arguments (hasheq)))))
+  (check-true (hash-ref d2-open 'ok))
+  (define d-dtc (payload (call "tools/call"
+                               (hasheq 'name "canal_diag_dtc"
+                                       'arguments (hasheq)))))
+  (check-true (hash-ref d-dtc 'ok))
+  (check-equal? (length (hash-ref d-dtc 'rows)) 3)
+  (check-equal? (hash-ref (first (hash-ref d-dtc 'rows)) 'code) "0x010870")
+  (define d-dtc-c (payload (call "tools/call"
+                                 (hasheq 'name "canal_diag_dtc"
+                                         'arguments (hasheq 'clear 1)))))
+  (check-true (hash-ref d-dtc-c 'ok))
+  (check-true (andmap (lambda (r) (= (hash-ref r 'status) #x50))
+                      (hash-ref d-dtc-c 'rows)))
+  (define d2-closed (payload (call "tools/call"
+                                   (hasheq 'name "canal_diag_close"
+                                           'arguments (hasheq)))))
+  (check-true (hash-ref d2-closed 'ok))
 
   ;; The multichannel face: two virtual channels, one send tagged onto
   ;; channel 1 — the same engine the GUI drives, over the same routes.

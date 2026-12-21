@@ -79,6 +79,7 @@
    'phrase-connected-channels "已连接 ~a 个通道，环已就绪。"
    'err-bad-channel "会话中不存在该通道（先连接，或在已有通道上发送）。"
    'err-diag-closed "诊断会话未打开（先执行诊断打开）。"
+   'err-diag-timeout "P2/P2* 预算内没有诊断响应。"
    'err-bad-dlen "数据长度为 8 或合法 CAN FD 长度（12 16 20 24 32 48 64）。"
    'phrase-diag-opened "诊断会话已打开，控制台说 UDS。"
    'phrase-diag-closed "诊断会话已关闭。"
@@ -91,6 +92,14 @@
    'lbl-diag-req "请求"
    'lbl-diag-result "结果"
    'lbl-diag-payload "载荷 / NRC"
+   'btn-dtc-read "读取故障码"
+   'btn-dtc-clear "清除故障存储"
+   'phrase-dtc-cleared "诊断故障存储已清除，状态已重读。"
+   'note-dtc-clear-failed "ECU 拒绝了清除请求。"
+   'lbl-dtc-code "故障码"
+   'lbl-dtc-status "状态"
+   'lbl-dtc-meaning "含义"
+   'dtc-empty "掩码下没有存储的诊断故障码。"
 
    ;; ---- LIN 视图 ----
    'nav-lin "LIN"
