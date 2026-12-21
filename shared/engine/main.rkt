@@ -2361,8 +2361,16 @@ ODXSAMPLE
     (check-true (hash-ref (bus-send-ch #x404 0 "AB" 1 0 1 0 "en") 'ok))
     (check-true (hash-ref (bus-send-ch #x405 0 (make-string 128 #\a) 1 1 1 0 "en")
                           'ok))
-    (sleep 0.15)
-    (define-values (mc-f mc-cur _mc) (vbus-poll rb-bus 0 500))
+    ;; Bounded wait: a starved CI runner may not have landed the sent
+    ;; frames in the ring within any fixed sleep.
+    (define-values (mc-f mc-cur _mc)
+      (let retry ([n 0])
+        (define-values (f c _sk) (vbus-poll rb-bus 0 500))
+        (if (or (and (findf (lambda (x) (= (frame-id x) #x404)) f)
+                     (findf (lambda (x) (= (frame-id x) #x405)) f))
+                (>= n 30))
+            (values f c _sk)
+            (begin (sleep 0.1) (retry (add1 n))))))
     (check-true (andmap (lambda (f) (= (frame-ch f) 1))
                         (filter (lambda (f) (= (frame-id f) #x404)) mc-f)))
     (check-true (andmap (lambda (f) (and (eq? (frame-kind f) 'fd)
