@@ -67,7 +67,7 @@
 | P1.5 CAN FD 全链 | FD 帧模型与编解码、SocketCAN FD 套接字（FD_RAW）、canal.log/2、trace FD 徽标、FD 刺激；FD DBC 符号层随后经家族 `dbc` 包 | vcan FD CI 腿过内核 + 编解码往返 + log/2 双版本读写 |
 | P2 仿真 | DBC restbus（静默/恢复已交付）、信号值整形（波形档案）、序列刺激、场景计划（声明式 JSON） | 无硬件闭环可在 CI 全跑 |
 | P2.5 测量基本功 | trace 过滤/掩码、统计窗（总线负载、逐 id 计数/速率）、多通道总线（已交付：通道为一等帧属性、混合 virtual/socketcan 清单、逐通道收发与统计）；通道映射（DBC 按通道绑定、逐通道位速率）归 DBC 符号层项目 | 契约测试 + 视图实测 |
-| P3 诊断 | LIN/LDF（车身电子主线，自 P4 提前）、ISO-TP over CAN/FD、UDS 控制台（会话/安全/DID/DTC）、OBD、DoIP、ODX/CDD 导入 | 模拟 ECU 诊断栈对拍 + （有硬件时）在环证据 |
+| P3 诊断 | LIN/LDF（车身电子主线，自 P4 提前）、ISO-TP over CAN/FD、UDS 控制台（会话/安全/DID/DTC）、OBD、DoIP、ODX/CDD 导入；协议层走家族 `diag` 包（已立：ISO-TP codec + UDS 协议/客户端，自 FlashPilot 实测实现逐字节抽取） | 模拟 ECU 诊断栈对拍 + （有硬件时）在环证据 |
 | P4 格式与自动化 | ARXML 导入、BLF/ASC 只读迁入、MCP 服务器、诊断测试生成（agent-native 杀手能力）、项目/会话持久化、SOME/IP 面复用家族 `someip` | 兼容矩阵如实声明 + agent 面验收清单 |
 | 后置（如实声明，非砍掉） | XCP/A2L 标定、FlexRay、CAN XL、J1939、网关路由分析 | 格式规范与硬件/在环证据到位才立项 |
 
