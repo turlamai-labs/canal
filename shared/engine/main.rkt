@@ -2579,8 +2579,14 @@ ODXSAMPLE
     (check-true (hash-ref l-open 'ok))
     (check-equal? (hash-ref (hash-ref (hash-ref l-open 'lin) 'ldf) 'master)
                   "CEM")
-    (sleep 0.3)
-    (define l-t (lin-trace -1 100 "en"))
+    ;; Bounded wait for the schedule to flow (starved runners again).
+    (define l-t
+      (let retry ([n 0])
+        (define t (lin-trace -1 100 "en"))
+        (if (or (> (length (hash-ref t 'frames)) 2) (>= n 40) )
+            t
+            (begin (sleep 0.1) (retry (add1 n))))))
+
     (check-true (hash-ref l-t 'ok))
     (check-true (> (length (hash-ref l-t 'frames)) 2))
     ;; Every row's checksum verifies against its protected id.

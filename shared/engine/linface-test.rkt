@@ -14,11 +14,19 @@
 
   (test-case "the sample session runs its schedule"
     (define s (make-lin-session))
-    (sleep 0.35)
-    (define-values (frames next skipped) (lin-session-frames s -1))
+    ;; Bounded wait for one full round (3 frames): CI runners starve
+    ;; threads past any fixed sleep.
+    (define-values (frames next skipped)
+      (let retry ([n 0])
+        (define-values (f nx sk) (lin-session-frames s -1))
+        (if (or (> (length f) 2) (>= n 40))
+            (values f nx sk)
+            (begin (sleep 0.1) (retry (add1 n))))))
+    (define-values (_f2 _n2 _s2) (lin-session-frames s next))
     ;; The 100/100/50 ms table cycles: at least one full round by 350 ms.
     (check-true (> (length frames) 2))
     (check-true (>= next 2))
+    (check-true (>= _n2 next))
     (check-equal? skipped 0)
     ;; Every frame's checksum verifies against its own pid and kind.
     (for ([f frames])
