@@ -170,6 +170,24 @@
     (schema-of (hasheq 'path (str-schema "DBC file path"))
                '("path")))
    (tool-def
+    "canal_diag_open"
+    "Open a diagnostic session: a tester endpoint over the engine's bus (default ids 0x7E0/0x7E8, channel 0, classic) with the built-in simulated ECU on the virtual face. One session at a time; opening again replaces."
+    (schema-of (hasheq 'txId (int-schema "Tester transmit id (default 0x7E0)")
+                       'rxId (int-schema "Tester receive id (default 0x7E8)")
+                       'ch (int-schema "Channel index (default 0)")
+                       'dlen (int-schema "Data length 8 or a CAN FD length (default 8)")
+                       'sim (int-schema "1 = start the simulated ECU (default 1)"))
+               '()))
+   (tool-def
+    "canal_diag_send"
+    "Send one UDS request (hex). A negative response is data: the answer carries the NRC code and its ISO name, never an error."
+    (schema-of (hasheq 'request (str-schema "Request hex, e.g. '22F190'"))
+               '("request")))
+   (tool-def
+    "canal_diag_state" "The diagnostic session state (open, simulated ECU, bus running)." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_diag_close" "Close the diagnostic session (and the simulated ECU)." (schema-of (hasheq) '()))
+   (tool-def
     "canal_dbc_load_sample"
     "Load the built-in synthetic demo database." (schema-of (hasheq) '()))
    (tool-def
@@ -250,6 +268,13 @@
     [("canal_log_state") (log-state "en")]
     [("canal_replay") (replay-start (arg-str args 'path "") "en")]
     [("canal_dbc_open") (dbc-open-path (arg-str args 'path "") "en")]
+    [("canal_diag_open")
+     (diag-open (arg-int args 'txId #x7E0) (arg-int args 'rxId #x7E8)
+                (arg-int args 'ch 0) (arg-int args 'dlen 8)
+                (arg-int args 'sim 1) "en")]
+    [("canal_diag_send") (diag-send (arg-str args 'request "") "en")]
+    [("canal_diag_state") (diag-state "en")]
+    [("canal_diag_close") (diag-close "en")]
     [("canal_dbc_load_sample") (dbc-load-sample "en")]
     [("canal_dbc_state") (dbc-state "en")]
     [else (error "unknown tool: ~a" name)]))
@@ -354,6 +379,24 @@
                                        'arguments (hasheq)))))
   (check-true (hash-ref stats 'ok))
   (check-true (pair? (hash-ref stats 'ids)))
+  ;; The diagnostics face: open with the sim ECU, read the VIN.
+  (define d-open (payload (call "tools/call"
+                                (hasheq 'name "canal_diag_open"
+                                        'arguments (hasheq)))))
+  (check-true (hash-ref d-open 'ok))
+  (define d-vin (payload (call "tools/call"
+                               (hasheq 'name "canal_diag_send"
+                                       'arguments (hasheq 'request "22F190")))))
+  (check-true (hash-ref d-vin 'positive))
+  ;; The payload is hex: match the canned VIN's encoded prefix.
+  (check-true (if (regexp-match? "43414E414C53494D"
+                                 (string-upcase (hash-ref d-vin 'payload "")))
+                   #t #f))
+  (define d-closed (payload (call "tools/call"
+                                  (hasheq 'name "canal_diag_close"
+                                          'arguments (hasheq)))))
+  (check-true (hash-ref d-closed 'ok))
+
   ;; The multichannel face: two virtual channels, one send tagged onto
   ;; channel 1 — the same engine the GUI drives, over the same routes.
   (define mc (payload (call "tools/call"

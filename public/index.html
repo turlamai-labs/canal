@@ -55,6 +55,7 @@
     <a href="#" id="navSignals">Signals</a>
     <a href="#" id="navAdapters">Adapters</a>
     <a href="#" id="navSimulate">Simulate</a>
+    <a href="#" id="navDiagnostics">Diagnostics</a>
   </nav>
 
   <main class="main">
@@ -258,6 +259,42 @@
             <label style="font-size:12px"><input type="checkbox" id="stimRawExt"> <span id="simExtLbl">29-bit</span></label>
             <label style="font-size:12px"><input type="checkbox" id="stimRawFd"> <span id="simFdLbl">CAN FD</span></label>
             <button id="stimRawSend">Send</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Diagnostics view (P3): the UDS console over the same session —
+         open a diagnostic seat (with the built-in simulated ECU on the
+         virtual face), send raw requests, read the transcript. A
+         negative response is data: the NRC and its ISO name ride
+         along. -->
+    <div class="view" id="viewDiagnostics" hidden>
+      <section class="panel" aria-label="Diagnostic console">
+        <div class="panel-head">
+          <span id="diagHead">Diagnostics</span>
+          <span style="flex:1"></span>
+          <span style="font-weight:400;color:var(--muted)" id="diagNote"></span>
+        </div>
+        <div class="panel-body">
+          <div class="stim-row">
+            <input id="diagReq" placeholder="22 F1 90" style="width:220px">
+            <button class="primary" id="diagSend">Send</button>
+            <button id="diagOpen">Open session</button>
+            <button id="diagClose">Close</button>
+          </div>
+          <div class="trace-scroll" style="max-height:420px;margin-top:10px">
+            <table class="trace">
+              <thead>
+                <tr>
+                  <th class="c-ts" id="lblDiagReq">Request</th>
+                  <th class="c-name">Service</th>
+                  <th class="c-dlc" id="lblDiagResult">Result</th>
+                  <th class="c-data" id="lblDiagPayload">Payload / NRC</th>
+                </tr>
+              </thead>
+              <tbody id="diagBody"></tbody>
+            </table>
           </div>
         </div>
       </section>

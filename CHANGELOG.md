@@ -11,6 +11,22 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **UDS 诊断控制台（P3 第一块产品面）**: `shared/engine/diagface.rkt`
+  + `api/diag/{open,send,state,close}`（追加命令）+ 第五视图
+  Diagnostics。**一个座位一个诊断会话**：tester endpoint 经 diagbus
+  挂在引擎自己的环上（tx/rx 默认经典诊断对 0x7E0/0x7E8、通道、经典
+  或 FD 数据长度）；虚拟面默认带**内置模拟 ECU**（罐头但诚实——
+  VIN 式 DID、一条 DTC、可清除、seed/key 用公开测试算法=每字节+1、
+  未知 SID 答 NRC 0x11、长度错答 0x13），控制台开箱即用；真实 ECU
+  经 socketcan 通道同一面。**负响应是数据不是错误**：响应带 NRC 码
+  与 ISO 名（requestOutOfRange 这类），控制台照实转写。fresh-session
+  语义：connect/stop/replay 连同诊断会话与模拟 ECU 一并回收。UI：
+  请求输入 + 转写表（请求/服务名/结果/载荷或 NRC 名）；MCP 增
+  canal_diag_{open,send,state,close}（29 工具）；verify 第六腿
+  （?view=diagnostics + 路由驱动 DID 往返）。修复过程中锚定的教训：
+  模拟 ECU 的 P2* 定时值 #x01F4 必须拆两字节（字节表里塞 500 直接
+  炸 u8 转换）。441 测试绿；schema 收编四追加命令、无 breaking。
+
 - **家族诊断绑定（P3 第一块产品面地基）**: `shared/engine/diagbus.rkt`
   ——拉环↔推监听桥。家族 `diag` 包（新仓 github.com/turlamai/diag）的
   ISO-TP/UDS 层说 gen:can-bus（推监听），Canal 引擎是拉环（游标轮

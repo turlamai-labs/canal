@@ -126,6 +126,22 @@
     {
       "method": "POST",
       "path": "/api/trace/encode"
+    },
+    {
+      "method": "POST",
+      "path": "/api/diag/open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/diag/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/diag/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/diag/close"
     }
   ],
   "schema": {
@@ -504,6 +520,116 @@
       {
         "errors": [],
         "name": "dbcState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagClose",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagOpen",
+        "parameters": [
+          {
+            "name": "txId",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "rxId",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "ch",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "dlen",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "sim",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagSend",
+        "parameters": [
+          {
+            "name": "request",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "diagState",
         "parameters": [
           {
             "name": "lang",

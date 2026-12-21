@@ -175,6 +175,30 @@
                  (when mc-shot
                    (printf "[verify] multichannel screenshot = ~a\n" mc-shot))))
 
+             ;; Gate 6: the diagnostics console. Same bootstrap contract
+             ;; (?view=diagnostics), then a route-driven round trip: the
+             ;; session opens with the simulated ECU and a DID read
+             ;; answers the canned VIN through the engine's own ring.
+             (define diag-ok? #f)
+             (define diag-shot #f)
+             (when connected?
+               (webview-navigate wv (with-view-query url "diagnostics"))
+               (wait-until (lambda () (equal? (webview-title wv) "Canal")) 10000)
+               (define d-open (diag-open #x7E0 #x7E8 0 8 1 "en"))
+               (when (hash-ref d-open 'ok #f)
+                 (define d-vin (diag-send "22F190" "en"))
+                 (set! diag-ok?
+                       (and (hash-ref d-vin 'positive #f)
+                            (if (regexp-match? "43414E414C53494D"
+                                               (string-upcase
+                                                (hash-ref d-vin 'payload "")))
+                                #t #f)))
+                 (sleep 1.0)
+                 (set! diag-shot (webview-capture! wv))
+                 (when diag-shot
+                   (printf "[verify] diagnostics screenshot = ~a\n" diag-shot))
+                 (diag-close "en")))
+
              (set! verdicts
                    (list (cons 'page-loaded loaded?)
                          (cons 'url boot-url-ok?)
@@ -185,7 +209,9 @@
                          (cons 'simulate-capture (shot-ok? simulate-shot))
                          (cons 'multichannel-connected mc-connected?)
                          (cons 'multichannel-tagged mc-tagged?)
-                         (cons 'multichannel-capture (shot-ok? mc-shot))))
+                         (cons 'multichannel-capture (shot-ok? mc-shot))
+                         (cons 'diagnostics-roundtrip diag-ok?)
+                         (cons 'diagnostics-capture (shot-ok? diag-shot))))
              (webview-close wv))))
 
 (void (stop))

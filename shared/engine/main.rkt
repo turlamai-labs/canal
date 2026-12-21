@@ -17,6 +17,7 @@
 (require glaze
          glaze/api-macros
          glaze/types
+         diag/isotp/codec
          racket/file
          racket/format
          racket/list
@@ -28,6 +29,7 @@
          (prefix-in zh: "../i18n/zh.rkt")
          "bus.rkt"
          "dbcview.rkt"
+         "diagface.rkt"
          "frame.rkt"
          "log.rkt"
          "socketcan.rkt"
@@ -67,7 +69,11 @@
          replay-start
          dbc-load-sample
          dbc-open-path
-         dbc-state)
+         dbc-state
+         diag-open
+         diag-send
+         diag-state
+         diag-close)
 
 (define canal-app-id "com.turlamai.canal")
 (define app-version "0.1.0")
@@ -284,6 +290,39 @@
 ;; like the generators and a new sequence replaces the running one.
 (define seq-box (box #f))   ; (list custodian thd) or #f
 
+;; ---- diagnostic session (the P3 console face) --------------------------
+;; One workbench seat, one diagnostic session at a time: a tester
+;; endpoint over the engine's own ring (through diagbus) plus — on the
+;; virtual face — the built-in simulated ECU so the console tells a
+;; story on the first run. Fresh-session semantics close both with the
+;; bus they belonged to (connect/stop/replay all reap them).
+(define diag-session-box (box #f))
+(define diag-sim-box (box #f))
+
+(define (stop-diag-if-active!)
+  (define sess (unbox diag-session-box))
+  (define sim (unbox diag-sim-box))
+  (when sess
+    (diag-session-close sess)
+    (set-box! diag-session-box #f))
+  (when sim
+    (stop-sim-ecu! sim)
+    (set-box! diag-sim-box #f)))
+
+;; The engine's write face for a channel: socketcan channels write
+;; through that channel's own fd; virtual channels land in the ring
+;; tagged with ch (the unified frame model decides classic/FD by
+;; payload length).
+(define (diag-write-face ch)
+  (lambda (id extended? data)
+    (define fd-e (hash-ref (unbox socketcan-fds-box) ch #f))
+    (if fd-e
+        (socketcan-send! fd-e id data #:extended? extended?
+                         #:fd? (> (bytes-length data) 8))
+        (vbus-push! (session-bus (current)) id data
+                    #:extended? extended? #:ch ch
+                    #:kind (if (> (bytes-length data) 8) 'fd 'classic)))))
+
 (define (stop-seq-if-active!)
   (define cur (unbox seq-box))
   (when cur
@@ -377,6 +416,7 @@
        ;; recorder must end first — its cursor belongs to the old
        ;; sequence (the response says whether that happened).
        (define rec-stats (stop-recorder-if-active!))
+       (stop-diag-if-active!)
        (vbus-stop! bus)
        (socketcan-close-all! socketcan-fds-box)
        (vbus-clear! bus)
@@ -455,6 +495,7 @@
               (hasheq 'kind "socketcan" 'name (substring t 10))]
              [else (hasheq 'kind "socketcan" 'name t)])))
        (define rec-stats (stop-recorder-if-active!))
+       (stop-diag-if-active!)
        (vbus-stop! bus)
        (socketcan-close-all! socketcan-fds-box)
        (vbus-clear! bus)
@@ -517,6 +558,7 @@
        (define sched (session-schedule sess))
        (define bus (session-bus sess))
        (define rec-stats (stop-recorder-if-active!))
+       (stop-diag-if-active!)
        (set-box! current-interface-box "virtual")
        (set-box! bus-mode-box 'virtual)
        (set-box! restbus-muted-box (hash))
@@ -540,6 +582,7 @@
      (lambda ()
        (define l (norm-lang lang))
        (define bus (session-bus (current)))
+       (stop-diag-if-active!)
        (vbus-stop! bus)
        (socketcan-close-all! socketcan-fds-box)
        (set-box! channels-box 0)
@@ -1151,6 +1194,7 @@
      (lambda ()
        (define l (norm-lang lang))
        (define rec-stats (stop-recorder-if-active!))
+       (stop-diag-if-active!)
        (define src
          (if (positive? (string-length path))
              path
@@ -1248,6 +1292,82 @@
            (hasheq 'ok #t 'known #f
                    'id id 'ext extended?
                    'note (s l 'note-unknown-id)))))]
+
+  ;; ---- diagnostics (the P3 console face) ---------------------------
+  ;; Open a diagnostic session: a tester endpoint over the engine's
+  ;; own ring at channel `ch` (txId/rxId default the classic diagnostic
+  ;; pair), plus — with sim=1, the default — the built-in simulated ECU
+  ;; so the console works on the very first run. One session at a time
+  ;; (the console is a seat); opening again replaces.
+  [(POST "api/diag/open" #:returns GValue)
+   (diag-open [txId GInt64 #x7E0] [rxId GInt64 #x7E8] [ch GInt64 0]
+              [dlen GInt64 8] [sim GInt64 1] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define bus (session-bus (current)))
+       (unless (vbus-running? bus) (raise-canal-error 'err-not-running))
+       (unless (and (>= ch 0) (< ch (unbox channels-box)))
+         (raise-canal-error 'err-bad-channel))
+       (unless (and (>= dlen 8) (can-fd-dlen? dlen))
+         (raise-canal-error 'err-bad-dlen))
+       (stop-diag-if-active!)
+       (define send! (diag-write-face ch))
+       (when (and (> sim 0) (zero? (hash-count (unbox socketcan-fds-box))))
+         (set-box! diag-sim-box (start-sim-ecu! bus ch send! dlen)))
+       (set-box! diag-session-box
+                 (make-diag-session bus ch send! dlen))
+       (hasheq 'ok #t
+               'sim (and (unbox diag-sim-box) #t)
+               'txId txId 'rxId rxId 'ch ch 'dlen dlen
+               'phrase (s l 'phrase-diag-opened))))]
+
+  ;; Send one UDS request (hex) through the session. A negative
+  ;; response is DATA, never an error: the answer carries the NRC code
+  ;; and its ISO name so the console shows what the ECU said.
+  [(POST "api/diag/send" #:returns GValue)
+   (diag-send [request GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define sess (unbox diag-session-box))
+       (unless sess (raise-canal-error 'err-diag-closed))
+       (define payload (hex->bytes request))
+       (unless (and payload (positive? (bytes-length payload)))
+         (raise-canal-error 'err-bad-hex))
+       (define result
+         (diag-session-send sess (bytes->list payload)))
+       (hasheq 'ok #t
+               'request (string-upcase request)
+               'positive (hash-ref result 'positive)
+               'service (hash-ref result 'service #f)
+               'payload
+               (and (hash-ref result 'positive #f)
+                    (bytes->hex (list->bytes (hash-ref result 'payload))))
+               'nrc (hash-ref result 'nrc #f)
+               'nrcName (hash-ref result 'nrcName #f))))]
+
+  ;; The session state (the console's status face).
+  [(POST "api/diag/state" #:returns GValue)
+   (diag-state [lang GString "en"])
+   (let ()
+     (define sess (unbox diag-session-box))
+     (hasheq 'ok #t
+             'open (and sess #t)
+             'sim (and (unbox diag-sim-box) #t)
+             'running (vbus-running? (session-bus (current)))))]
+
+  ;; Close the session (and the simulated ECU if it runs).
+  [(POST "api/diag/close" #:returns GValue)
+   (diag-close [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define was-open (and (unbox diag-session-box) #t))
+       (stop-diag-if-active!)
+       (hasheq 'ok #t
+               'closed (and was-open #t)
+               'phrase (s l 'phrase-diag-closed))))]
 
   )
 
@@ -1705,6 +1825,41 @@
                         (filter (lambda (f) (= (frame-id f) 404)) rp-f)))
     ;; Back to a stopped, single-channel-clean session for later blocks.
     (check-true (hash-ref (bus-stop "en") 'ok))
+
+    ;; ---- diagnostics console (the P3 face over the ring) ---------------
+    ;; The full story on the virtual bus: open with the sim ECU, a
+    ;; session-control exchange, a DID read, a negative answer with its
+    ;; ISO name, lifecycle honesty on close and re-open.
+    (check-true (hash-ref (bus-connect-iface "en" "virtual") 'ok))
+    (define d-open (diag-open #x7E0 #x7E8 0 8 1 "en"))
+    (check-true (hash-ref d-open 'ok))
+    (check-true (hash-ref d-open 'sim))
+    (define d-sess (diag-send "1003" "en"))
+    (check-true (hash-ref d-sess 'positive))
+    (check-equal? (hash-ref d-sess 'service) "DiagnosticSessionControl")
+    (define d-vin (diag-send "22F190" "en"))
+    (check-true (hash-ref d-vin 'positive))
+    (check-true (regexp-match? #rx"CANALSIM"
+                               (bytes->string/latin-1
+                                (hex->bytes (hash-ref d-vin 'payload)))))
+    ;; A negative response is data: the NRC and its ISO name ride along.
+    (define d-neg (diag-send "22F111" "en"))
+    (check-false (hash-ref d-neg 'positive))
+    (check-equal? (hash-ref d-neg 'nrcName) "requestOutOfRange")
+    ;; State says the session is live; bad hex is refused.
+    (check-true (hash-ref (diag-state "en") 'open))
+    (check-equal? (hash-ref (diag-send "XYZ" "en") 'error-key) 'err-bad-hex)
+    ;; Replacing a session is the one-seat contract.
+    (check-true (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'ok))
+    (check-true (hash-ref (diag-close "en") 'ok))
+    (check-false (hash-ref (diag-state "en") 'open))
+    (check-equal? (hash-ref (diag-send "1003" "en") 'error-key)
+                  'err-diag-closed)
+    ;; A stopped bus reaps the diagnostic session with itself.
+    (check-true (hash-ref (bus-stop "en") 'ok))
+    (check-false (hash-ref (diag-state "en") 'open))
+    (check-equal? (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'error-key)
+                  'err-not-running)
 
     ;; ---- explicit-path DBC face (the agent twin of dbc/open) -------------
     (define dbp (dbc-open-path (path->string demo-dbc-path) "en"))

@@ -344,6 +344,62 @@ $('multiBtn').addEventListener('click', function () {
     .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
 });
 
+// ---- diagnostics console (the P3 face) ---------------------------------
+// One seat, one session: open brings the built-in simulated ECU up on
+// the virtual face; send pushes a raw request and the transcript row
+// shows what the ECU said (a negative response is data — the NRC name
+// rides along).
+function diagRow(resp) {
+  var tr = document.createElement('tr');
+  var tdReq = document.createElement('td');
+  var tdSvc = document.createElement('td');
+  var tdRes = document.createElement('td');
+  var tdPay = document.createElement('td');
+  tdReq.textContent = resp.request || '';
+  tdSvc.textContent = resp.service || '—';
+  tdRes.textContent = resp.positive ? '+' : ('NRC 0x'
+                      + (resp.nrc || 0).toString(16).toUpperCase());
+  tdPay.textContent = resp.positive
+    ? hexSpaced(resp.payload || '')
+    : (resp.nrcName || '');
+  tr.appendChild(tdReq); tr.appendChild(tdSvc);
+  tr.appendChild(tdRes); tr.appendChild(tdPay);
+  $('diagBody').appendChild(tr);
+  var scroll = $('diagBody').parentElement;
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+$('diagSend').addEventListener('click', function () {
+  var req = $('diagReq').value.trim();
+  if (!req) return;
+  glaze.api.diagSend({ request: req, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      diagRow(resp);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('diagOpen').addEventListener('click', function () {
+  glaze.api.diagOpen({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+      $('diagNote').textContent = resp.sim ? t('diag-sim-note') : '';
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('diagClose').addEventListener('click', function () {
+  glaze.api.diagClose({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+      $('diagNote').textContent = '';
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
 $('replayBtn').addEventListener('click', function () {
   glaze.api.replayStart({ path: '', lang: lang })
     .then(function (resp) {
@@ -546,7 +602,8 @@ var VIEWS = {
   trace: { nav: 'navTrace', sec: 'viewTrace' },
   signals: { nav: 'navSignals', sec: 'viewSignals' },
   adapters: { nav: 'navAdapters', sec: 'viewAdapters' },
-  simulate: { nav: 'navSimulate', sec: 'viewSimulate' }
+  simulate: { nav: 'navSimulate', sec: 'viewSimulate' },
+  diagnostics: { nav: 'navDiagnostics', sec: 'viewDiagnostics' }
 };
 
 function setView(name) {
@@ -1147,6 +1204,16 @@ Promise.all([
   $('navSignals').textContent = t('nav-signals');
   $('navAdapters').textContent = t('nav-adapters');
   $('navSimulate').textContent = t('nav-simulate');
+  $('navDiagnostics').textContent = t('nav-diagnostics');
+  $('diagHead').textContent = t('diag-head');
+  $('diagNote').textContent = '';
+  $('diagReq').placeholder = t('hint-diag-req');
+  $('diagSend').textContent = t('btn-send');
+  $('diagOpen').textContent = t('btn-diag-open');
+  $('diagClose').textContent = t('btn-diag-close');
+  $('lblDiagReq').textContent = t('lbl-diag-req');
+  $('lblDiagResult').textContent = t('lbl-diag-result');
+  $('lblDiagPayload').textContent = t('lbl-diag-payload');
   $('simRestbusHead').textContent = t('sim-restbus-head');
   $('simStimHead').textContent = t('sim-stim-head');
   $('lblPeriod').textContent = t('lbl-period');
