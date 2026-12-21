@@ -11,6 +11,22 @@ Unreleased project skeleton — established at 立项 (project initiation).
 
 ### Added
 
+- **DoIP 座位（P3 车用以太网传输）+ 家族包 `doip` 立项（github.com/
+  turlamai/doip，acf0d73，AGPL-3.0）**: 纯 Racket ISO 13400-2 传输层，
+  自 FlashPilot 实测实现抽取并解 wire 缠绕——刷写引擎与 UDS 处理器
+  留产品侧，模拟实体改**注入式处理器**（请求→(响应 . 延迟ms)，#f 沉
+  默）。四模块：frame（字节忠实帧编解码 + 名字面）、wire（TCP 客户
+  端：路由激活握手、alive-check 自动应答、负确认上浮 + UDP 车辆发现；
+  **每次接收带明确期限**——无预算阻塞读是家族在 ISO-TP 交过学费的
+  洞）、sim（close-on-reset? + refuse-seconds 模拟重启进 boot loader
+  的 ECU）、channel（连接级错误在全新客户端里重试**整条往返**——发送
+  进死链缓冲只在接收侧报错；UDS 失败直穿产品策略）。Canal 集成：
+  追加命令 api/doip/{open,send,state,close,discover}（内置回环模拟
+  实体答**与 CAN 侧同款罐头**——一个故事两种传输）；诊断视图 DoIP
+  行（host/port/Open/Close/经 DoIP 发送/发现）；MCP canal_doip_*
+  （44 工具）。DoIP 座位独立于 CAN 总线与诊断会话（以太网不是
+  CAN）。FlashPilot 迁移 require doip 排它自家仓切片。
+
 - **ODX 符号层（P3 诊断目录）+ 家族包 `odx` 立项（github.com/turlamai/
   odx，082d8b2，AGPL-3.0）**: 纯 Racket ISO 22901 2.x 读取器——
   DIAG-LAYER-CONTAINER 的 BASE/ECU 变体、DIAG-SERVICE 目录（短名/

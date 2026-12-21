@@ -334,6 +334,17 @@
             <select id="odxServices" aria-label="ODX services"></select>
             <button class="quiet" id="odxToConsole">To console</button>
           </div>
+          <!-- The automotive Ethernet seat: open host:port (the sample
+               entity on loopback by default), send through the same
+               console input, discover vehicles on UDP. -->
+          <div class="stim-row" style="margin-top:14px">
+            <input id="doipHost" placeholder="127.0.0.1" style="width:110px">
+            <input id="doipPort" placeholder="13400" style="width:70px">
+            <button class="quiet" id="doipOpen">Open DoIP</button>
+            <button class="quiet" id="doipClose">Close</button>
+            <button class="quiet" id="doipSend">Send via DoIP</button>
+            <button class="quiet" id="doipDiscover">Discover</button>
+          </div>
         </div>
       </section>
     </div>

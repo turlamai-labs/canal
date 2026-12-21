@@ -19,6 +19,14 @@
          glaze/types
          diag/isotp/codec
          (only-in diag/support exn:diag?)
+         (only-in diag/uds/protocol
+                  uds-response-positive
+                  uds-response-request-sid
+                  uds-response-payload
+                  uds-response-nrc
+                  uds-service-name
+                  nrc-name)
+         doip
          odx
          racket/file
          racket/format
@@ -85,6 +93,11 @@
          odx-load-sample
          odx-state
          odx-services
+         doip-open
+         doip-send
+         doip-state
+         doip-close
+         doip-discover
          lin-open
          lin-state
          lin-stop
@@ -373,6 +386,51 @@
 ;; a time; it is pure data, so it survives bus reconnects (unlike the
 ;; diag session — a database is not a session).
 (define odx-box (box #f))
+
+;; ---- DoIP seat (the automotive Ethernet transport) -----------------------
+;; One seat, one channel — like the diagnostic console: opening again
+;; replaces. Independent of the CAN bus (Ethernet is not CAN) and of
+;; the diag session (a different transport to a different face). With
+;; sim=1 (the default) the built-in simulated entity answers on
+;; loopback with the SAME canned story as the CAN-side sim ECU (VIN,
+;; the three-entry DTC memory) — one story, two transports.
+(define doip-channel-box (box #f))
+(define doip-sim-box (box #f))
+
+;; The canned UDS story over the DoIP handler contract (the diagface
+;; sim's answer table, compressed to the console's used services).
+(define (doip-sim-handler request)
+  (cond
+    [(equal? request '(#x10 #x03))
+     (cons '(#x50 #x03 #x00 #x19 #x01 #xF4) 0)]
+    [(equal? request '(#x22 #xF1 #x90))
+     (cons (cons #x62 (cons #xF1 (cons #x90 (map char->integer
+                                                 (string->list
+                                                  "CANALSIM000001")))))
+           0)]
+    [(equal? request '(#x19 #x02 #xFF))
+     (cons '(#x59 #x02 #xFF #x01 #x08 #x70 #x2F #x02 #x09 #x11 #x28
+                 #x03 #x04 #x1A #x50)
+           0)]
+    [(equal? request '(#x14 #xFF #xFF #xFF)) (cons '(#x54) 0)]
+    [(and (pair? request) (= (first request) #x22))
+     ;; Unknown DID: out of range (the CAN-side sim's answer).
+     (cons '(#x7F #x22 #x31) 0)]
+    [(and (pair? request) (= (first request) #x3E))
+     (cons (list #x7E (second request)) 0)]
+    [(and (pair? request) (= (first request) #x11))
+     (cons (list #x51 (second request)) 0)]
+    [else (cons (list #x7F (first request) #x11) 0)]))
+
+(define (stop-doip-if-active!)
+  (define sim (unbox doip-sim-box))
+  (when sim
+    (simulated-doip-server-dispose! sim)
+    (set-box! doip-sim-box #f))
+  (define ch (unbox doip-channel-box))
+  (when ch
+    (doip-channel-disconnect! ch)
+    (set-box! doip-channel-box #f)))
 
 ;; The built-in sample: a door-ECU base variant with a VIN read, a
 ;; DID write (one dynamic byte) and a session-control echo — enough to
@@ -1761,6 +1819,127 @@ ODXSAMPLE
                'layer (odx-layer-short-name target)
                'services services)))]
 
+  ;; ---- DoIP (the automotive Ethernet seat) -----------------------------
+  ;; Open the seat: connect host:port with routing activation; sim=1
+  ;; (default) first brings the built-in simulated entity up on
+  ;; loopback at that port and connects to IT — the no-hardware
+  ;; story on day one. Independent of the CAN bus and the diag
+  ;; session (a different transport, the same console semantics).
+  [(POST "api/doip/open" #:returns GValue)
+   (doip-open [host GString "127.0.0.1"] [port GInt64 13400]
+              [sim GInt64 1] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (stop-doip-if-active!)
+       (define real-port
+         (if (> sim 0)
+             (let ([s (start-simulated-doip-server
+                       #:handler doip-sim-handler
+                       #:enable-discovery #f)])
+               (set-box! doip-sim-box s)
+               (simulated-doip-server-listen-port s))
+             port))
+       (define ch
+         (with-handlers
+             ([exn:fail?
+               (lambda (e)
+                 (raise-canal-error 'err-doip-connect
+                                    #:detail (exn-message e)))])
+           (make-doip-channel host real-port #x0E00 #x0E10)
+           ))
+       (with-handlers
+           ([exn:fail?
+             (lambda (e)
+               (raise-canal-error 'err-doip-connect
+                                  #:detail (exn-message e)))])
+         (open-doip-channel! ch))
+       (set-box! doip-channel-box ch)
+       (hasheq 'ok #t
+               'host host 'port real-port
+               'sim (and (unbox doip-sim-box) #t)
+               'phrase (s l 'phrase-doip-opened))))]
+
+  ;; One UDS request (hex) over the channel — the console contract:
+  ;; a negative response is DATA (the NRC code and its ISO name ride
+  ;; along), transport errors answer the stable key.
+  [(POST "api/doip/send" #:returns GValue)
+   (doip-send [request GString ""] [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define ch (unbox doip-channel-box))
+       (unless ch (raise-canal-error 'err-doip-closed))
+       (define payload (hex->bytes request))
+       (unless (and payload (positive? (bytes-length payload)))
+         (raise-canal-error 'err-bad-hex))
+       (define result
+         (with-handlers
+             ([exn:fail:doip?
+               (lambda (e)
+                 (raise-canal-error 'err-doip-transport
+                                    #:detail (exn-message e)))]
+              [(lambda (e) (and (exn:fail? e)
+                                (doip-connection-error? e)))
+               (lambda (e)
+                 (raise-canal-error 'err-doip-transport
+                                    #:detail (exn-message e)))])
+           (doip-channel-request ch (bytes->list payload))))
+       (hasheq 'ok #t
+               'request (string-upcase request)
+               'positive (uds-response-positive result)
+               'service
+               (and (uds-response-positive result)
+                    (uds-service-name (uds-response-request-sid result)))
+               'payload
+               (and (uds-response-positive result)
+                    (bytes->hex (list->bytes
+                                 (uds-response-payload result))))
+               'nrc
+               (and (not (uds-response-positive result))
+                    (uds-response-nrc result))
+               'nrcName
+               (and (not (uds-response-positive result))
+                    (uds-response-nrc result)
+                    (nrc-name (uds-response-nrc result))))))]
+
+  ;; The seat's status face.
+  [(POST "api/doip/state" #:returns GValue)
+   (doip-state [lang GString "en"])
+   (let ()
+     (define ch (unbox doip-channel-box))
+     (hasheq 'ok #t
+             'open (and ch #t)
+             'sim (and (unbox doip-sim-box) #t)
+             'transport (and ch (doip-channel-transport ch))))]
+
+  ;; Close the seat (channel + simulated entity).
+  [(POST "api/doip/close" #:returns GValue)
+   (doip-close [lang GString "en"])
+   (guard (norm-lang lang)
+     (lambda ()
+       (define l (norm-lang lang))
+       (define was-open (and (unbox doip-channel-box) #t))
+       (stop-doip-if-active!)
+       (hasheq 'ok #t
+               'closed (and was-open #t)
+               'phrase (s l 'phrase-doip-closed))))]
+
+  ;; UDP vehicle discovery (best-effort within the window).
+  [(POST "api/doip/discover" #:returns GValue)
+   (doip-discover [windowMs GInt64 600] [lang GString "en"])
+   (let ()
+     (define clamped (max 100 (min 5000 (if (exact-positive-integer? windowMs)
+                                             windowMs 600))))
+     (define identities (doip-client-discover clamped))
+     (hasheq 'ok #t
+             'entities
+             (for/list ([i (in-list identities)])
+               (hasheq 'vin (doip-vehicle-identity-vin i)
+                       'address (doip-vehicle-identity-logical-address i)
+                       'ip (format "~a"
+                                   (doip-vehicle-identity-ip-address i))))))]
+
   ;; LIN frames with seq > after, oldest first — the same cursor
   ;; contract as bus/trace (the views share the polling discipline).
   [(POST "api/lin/trace" #:returns GValue)
@@ -2337,6 +2516,37 @@ ODXSAMPLE
                   'err-odx-path)
     (check-equal? (hash-ref (odx-services "Nope" "en") 'error-key)
                   'err-odx-layer)
+    ;; ---- DoIP seat --------------------------------------------------------
+    ;; The no-hardware story: the built-in entity on loopback, the
+    ;; same canned answers as the CAN-side sim ECU, over the family
+    ;; doip package's channel.
+    (define dp-open (doip-open "127.0.0.1" 13400 1 "en"))
+    (check-true (hash-ref dp-open 'ok))
+    (check-true (hash-ref dp-open 'sim))
+    (define dp-vin (doip-send "22F190" "en"))
+    (check-true (hash-ref dp-vin 'positive))
+    (check-true (if (regexp-match? "43414E414C53494D"
+                                   (string-upcase
+                                    (hash-ref dp-vin 'payload "")))
+                    #t #f))
+    (define dp-dtc (doip-send "1902FF" "en"))
+    (check-true (hash-ref dp-dtc 'positive))
+    ;; the payload rides AFTER the response SID: 02 FF + codes.
+    (check-true (if (regexp-match? "^02FF010870"
+                                   (string-upcase
+                                    (hash-ref dp-dtc 'payload "")))
+                    #t #f))
+    ;; A negative response is data; transport closed answers the key.
+    (define dp-neg (doip-send "22F111" "en"))
+    (check-false (hash-ref dp-neg 'positive))
+    (check-equal? (hash-ref dp-neg 'nrcName) "requestOutOfRange")
+    (check-true (hash-ref (doip-state "en") 'open))
+    (check-equal? (hash-ref (doip-send "XYZ" "en") 'error-key)
+                  'err-bad-hex)
+    (check-true (hash-ref (doip-close "en") 'ok))
+    (check-false (hash-ref (doip-state "en") 'open))
+    (check-equal? (hash-ref (doip-send "22F190" "en") 'error-key)
+                  'err-doip-closed)
     (check-true (hash-ref (diag-close "en") 'ok))
     ;; Replacing a session is the one-seat contract.
     (check-true (hash-ref (diag-open #x7E0 #x7E8 0 8 1 "en") 'ok))

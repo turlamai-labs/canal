@@ -48,6 +48,11 @@ jobs:
       - name: Install odx
         run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/odx.git#082d8b222dab8ddcfe77ba2bf946a7bc40123ffb
 
+      # Family pin: the doip commit this slice was built against (the
+      # automotive Ethernet diagnostic transport).
+      - name: Install doip
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/doip.git#acf0d730eb9784e7cfc4774f906187ab6b8bc803
+
       - name: Version consistency
         run: bash scripts/check-release-version.sh
 

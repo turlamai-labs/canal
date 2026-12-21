@@ -181,6 +181,26 @@
     },
     {
       "method": "POST",
+      "path": "/api/doip/open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/doip/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/doip/state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/doip/close"
+    },
+    {
+      "method": "POST",
+      "path": "/api/doip/discover"
+    },
+    {
+      "method": "POST",
       "path": "/api/lin/trace"
     }
   ],
@@ -725,6 +745,126 @@
       {
         "errors": [],
         "name": "diagState",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "doipClose",
+        "parameters": [
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "doipDiscover",
+        "parameters": [
+          {
+            "name": "windowMs",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "doipOpen",
+        "parameters": [
+          {
+            "name": "host",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "port",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "sim",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "doipSend",
+        "parameters": [
+          {
+            "name": "request",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "lang",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "doipState",
         "parameters": [
           {
             "name": "lang",

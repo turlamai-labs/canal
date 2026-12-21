@@ -516,6 +516,68 @@ $('odxToConsole').addEventListener('click', function () {
   $('diagReq').focus();
 });
 
+// The DoIP seat: open (empty host = loopback sim), send the console
+// input's request over the channel (rows land in the same transcript),
+// close, and UDP discovery into the note.
+function doipRow(resp) {
+  var tr = document.createElement('tr');
+  var tdReq = document.createElement('td');
+  var tdSvc = document.createElement('td');
+  var tdRes = document.createElement('td');
+  var tdPay = document.createElement('td');
+  tdReq.textContent = resp.request || '';
+  tdSvc.textContent = 'DoIP';
+  tdRes.textContent = resp.positive ? '+'
+                    : ('NRC 0x' + (resp.nrc || 0).toString(16).toUpperCase());
+  tdPay.textContent = resp.positive
+    ? hexSpaced(resp.payload || '')
+    : (resp.nrcName || '');
+  tr.appendChild(tdReq); tr.appendChild(tdSvc);
+  tr.appendChild(tdRes); tr.appendChild(tdPay);
+  $('diagBody').appendChild(tr);
+}
+
+$('doipOpen').addEventListener('click', function () {
+  var host = $('doipHost').value.trim() || '127.0.0.1';
+  var port = parseInt($('doipPort').value, 10) || 13400;
+  glaze.api.doipOpen({ host: host, port: port, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+      $('diagNote').textContent = resp.sim ? t('doip-sim-note') : '';
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('doipClose').addEventListener('click', function () {
+  glaze.api.doipClose({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus(resp.phrase);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('doipSend').addEventListener('click', function () {
+  var req = $('diagReq').value.trim();
+  if (!req) return;
+  glaze.api.doipSend({ request: req, lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      doipRow(resp);
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
+$('doipDiscover').addEventListener('click', function () {
+  glaze.api.doipDiscover({ lang: lang })
+    .then(function (resp) {
+      if (!resp.ok) { setStatus(resp.error, resp.detail); return; }
+      setStatus((resp.entities || []).length + ' found');
+    })
+    .catch(function (e) { setStatus(t('err-unexpected'), String(e)); });
+});
+
 // ---- LIN seat (the P3 body-electronics face) ----------------------------
 // A LIN is not a CAN: this seat owns its ring and its polling loop
 // (started on view entry, stopped on view exit). The cursor follows
@@ -1433,6 +1495,12 @@ Promise.all([
   $('odxLoad').textContent = t('btn-odx-load');
   $('odxSample').textContent = t('btn-odx-sample');
   $('odxToConsole').textContent = t('odx-to-console');
+  $('doipOpen').textContent = t('btn-doip-open');
+  $('doipClose').textContent = t('btn-doip-close');
+  $('doipSend').textContent = t('btn-doip-send');
+  $('doipDiscover').textContent = t('btn-doip-discover');
+  $('doipHost').placeholder = '127.0.0.1';
+  $('doipPort').placeholder = '13400';
   $('navLin').textContent = t('nav-lin');
   $('linHead').textContent = t('lin-head');
   $('linNote').textContent = '';

@@ -126,6 +126,16 @@
    'btn-odx-load "Load ODX"
    'btn-odx-sample "Sample"
    'odx-to-console "To console"
+   'phrase-doip-opened "DoIP seat open; routing activated."
+   'phrase-doip-closed "DoIP seat closed."
+   'btn-doip-open "Open DoIP"
+   'btn-doip-close "Close"
+   'btn-doip-send "Send via DoIP"
+   'btn-doip-discover "Discover"
+   'doip-sim-note "simulated entity (canned)"
+   'err-doip-connect "The DoIP target did not connect or activate."
+   'err-doip-closed "No DoIP seat is open (doip open first)."
+   'err-doip-transport "The DoIP transport failed."
 
    ;; ---- LIN view ----
    'nav-lin "LIN"

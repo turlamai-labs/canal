@@ -213,6 +213,27 @@
     (schema-of (hasheq 'layer (str-schema "Layer short name (default first)"))
                '()))
    (tool-def
+    "canal_doip_open"
+    "Open the DoIP (ISO 13400-2, automotive Ethernet) seat: host:port with routing activation; sim=1 (default) brings the built-in simulated entity on loopback. Independent of the CAN bus."
+    (schema-of (hasheq 'host (str-schema "Target host (default 127.0.0.1)")
+                       'port (int-schema "Target port (default 13400)")
+                       'sim (int-schema "1 = built-in simulated entity (default 1)"))
+               '()))
+   (tool-def
+    "canal_doip_send"
+    "Send one UDS request (hex) over the DoIP channel. A negative response is data (NRC code + ISO name); transport failures answer the stable key."
+    (schema-of (hasheq 'request (str-schema "Request hex, e.g. '22F190'"))
+               '("request")))
+   (tool-def
+    "canal_doip_state" "The DoIP seat state (open, simulated entity, transport label)." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_doip_close" "Close the DoIP seat (channel + simulated entity)." (schema-of (hasheq) '()))
+   (tool-def
+    "canal_doip_discover"
+    "UDP vehicle discovery (DoIP vehicle identification request, loopback then broadcast)."
+    (schema-of (hasheq 'windowMs (int-schema "Discovery window ms (default 600)"))
+               '()))
+   (tool-def
     "canal_lin_open"
     "Open the LIN seat: an explicit .ldf path loads that network; an empty path runs the built-in sample. The virtual master polls the schedule table; responses come from signal init values with spec parity and checksums."
     (schema-of (hasheq 'path (str-schema "LDF file path (empty = built-in sample)"))
@@ -318,6 +339,13 @@
     [("canal_diag_dtc") (diag-dtc (arg-int args 'clear 0) "en")]
     [("canal_diag_obd")
      (diag-obd (arg-int args 'service 1) (arg-int args 'pid 0) "en")]
+    [("canal_doip_open")
+     (doip-open (arg-str args 'host "127.0.0.1")
+                (arg-int args 'port 13400) (arg-int args 'sim 1) "en")]
+    [("canal_doip_send") (doip-send (arg-str args 'request "") "en")]
+    [("canal_doip_state") (doip-state "en")]
+    [("canal_doip_close") (doip-close "en")]
+    [("canal_doip_discover") (doip-discover (arg-int args 'windowMs 600) "en")]
     [("canal_odx_open_path") (odx-open-path (arg-str args 'path "") "en")]
     [("canal_odx_load_sample") (odx-load-sample "en")]
     [("canal_odx_state") (odx-state "en")]
@@ -553,6 +581,26 @@
                                   (hasheq 'name "canal_odx_state"
                                           'arguments (hasheq)))))
   (check-true (hash-ref ox-state 'loaded))
+
+  ;; The DoIP seat over stdio: loopback sim entity, VIN read, close.
+  (define dp (payload (call "tools/call"
+                            (hasheq 'name "canal_doip_open"
+                                    'arguments (hasheq)))))
+  (check-true (hash-ref dp 'ok))
+  (check-true (hash-ref dp 'sim))
+  (define dp-vin (payload (call "tools/call"
+                                 (hasheq 'name "canal_doip_send"
+                                         'arguments (hasheq 'request
+                                                            "22F190")))))
+  (check-true (hash-ref dp-vin 'positive))
+  (check-true (if (regexp-match? "43414E414C53494D"
+                                 (string-upcase
+                                  (hash-ref dp-vin 'payload "")))
+                  #t #f))
+  (define dp-closed (payload (call "tools/call"
+                                   (hasheq 'name "canal_doip_close"
+                                           'arguments (hasheq)))))
+  (check-true (hash-ref dp-closed 'ok))
   ;; An unknown tool answers isError with the message, never a crash.
   (define bad (call "tools/call" (hasheq 'name "nope" 'arguments (hasheq))))
   (check-true (hash-ref (hash-ref bad 'result) 'isError))

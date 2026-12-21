@@ -126,6 +126,16 @@
    'btn-odx-load "加载 ODX"
    'btn-odx-sample "样例"
    'odx-to-console "送入控制台"
+   'phrase-doip-opened "DoIP 座位已打开，路由已激活。"
+   'phrase-doip-closed "DoIP 座位已关闭。"
+   'btn-doip-open "打开 DoIP"
+   'btn-doip-close "关闭"
+   'btn-doip-send "经 DoIP 发送"
+   'btn-doip-discover "发现"
+   'doip-sim-note "模拟实体（罐头）"
+   'err-doip-connect "DoIP 目标连接或激活失败。"
+   'err-doip-closed "DoIP 座位未打开（请先打开）。"
+   'err-doip-transport "DoIP 传输失败。"
 
    ;; ---- LIN 视图 ----
    'nav-lin "LIN"
