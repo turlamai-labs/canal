@@ -11,13 +11,15 @@
          racket/file
          racket/list
          racket/port
+         racket/runtime-path
          racket/string
          "cli.rkt"
          "mcp-tools.rkt"
          "operations.rkt")
 
-(define repo-root
-  (path->complete-path (build-path (syntax-source #'here) 'up 'up)))
+;; runtime-path survives `raco test` (compiled), where syntax-source no
+;; longer names the source file.
+(define-runtime-path repo-root "..")
 
 ;; subprocess only takes file-stream ports; stdout and stderr land in
 ;; temporary files that are read back and removed.
