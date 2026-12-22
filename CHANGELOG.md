@@ -5,6 +5,12 @@ All notable changes to Canal are documented here. Format follows
 semver. The signed update feed (update-manifest.json) is produced from
 this file's release section.
 
+## [Unreleased]
+
+### Added
+
+- Agent operation table (#4): pp/operations.rkt lists every use case an agent can reach with its surface (CLI / MCP), inputs, output and permission; docs/AGENT-OPERATIONS.md is generated from it. pp/agent-contract-test.rkt pins the family gates — MCP 	ools/list equals the table, CLI subcommands equal the table, the document has no drift, exit codes 0/2/3, bounded failure evidence. The MCP tool table moved to the pure module pp/mcp-tools.rkt so both the server and the operation table read one copy. AGENTS.md registers the agent entries.
+
 ## [0.1.0]
 
 Unreleased project skeleton — established at 立项 (project initiation).
