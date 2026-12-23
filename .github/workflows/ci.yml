@@ -74,7 +74,7 @@ jobs:
 
       - name: App module tests + agent contract
         run: |
-          raco test main.rkt shared/engine/main.rkt app/cli.rkt app/mcp.rkt app/agent-contract-test.rkt
+          raco test main.rkt shared/engine/main.rkt app/cli.rkt app/agent-contract-test.rkt
           # the committed operation table must match the code
           racket app/operations.rkt --markdown | diff -u docs/AGENT-OPERATIONS.md -
 

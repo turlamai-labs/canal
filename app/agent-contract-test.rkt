@@ -119,11 +119,13 @@
                                      "--duration-ms" "60" "--limit" "20"))
 (check-equal? o1 o1b "same arguments, same bytes")
 
-;; failure: a missing DBC answers exit 3, nothing on stdout, a bounded
-;; message on stderr with the stable error key
+;; failure: a missing DBC answers exit 3, a single error JSON object on
+;; stdout (ok false, stable error key) and a bounded message on stderr
 (define-values (s2 o2 e2) (run/wait #f (path->string cli) "dump" "--dbc" "no-such-file.dbc"))
 (check-equal? s2 3)
-(check-equal? (string-trim o2) "" "no JSON on a failed run")
+(define failed (string->jsexpr o2))
+(check-false (hash-ref failed (quote ok)) "a failed run still answers JSON")
+(check-equal? (hash-ref failed (quote error)) "dbc")
 (check-true (regexp-match? "dbc" e2) "the error names the DBC")
 (check-true (< (string-length e2) 4096) "failure evidence is bounded")
 
