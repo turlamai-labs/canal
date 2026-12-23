@@ -69,14 +69,72 @@
 ;; CANAL_UPDATE_MANIFEST overrides the base for tests and local
 ;; end-to-end runs. An empty value counts as unset (putenv cannot delete
 ;; entries portably).
-(define (manifest-url)
+;;
+;; dl.jrtx.site is a Cloudflare worker in front of the GitHub release: the
+;; same signed manifest, served from a node that is reachable from mainland
+;; China. The edge is tried first and GitHub remains the fallback; nothing
+;; about trust changes, because the manifest signature and the artifact
+;; SHA-256 are verified whichever host delivered the bytes.
+(define edge-release-base "https://dl.jrtx.site/turlamai/canal/releases")
+(define github-release-base "https://github.com/turlamai/canal/releases")
+
+(define (manifest-override)
   (define override (getenv "CANAL_UPDATE_MANIFEST"))
+  (and (string? override)
+       (non-empty-string? (string-trim override))
+       override))
+
+(define (manifest-url)
   (string-trim
-   (if (and (string? override)
-            (non-empty-string? (string-trim override)))
-       override
-       (string-append release-page-base "/latest/download"))
+   (or (manifest-override)
+       (string-append edge-release-base "/latest/download"))
    "/" #:right? #t))
+
+;; Fetches the signed manifest at URL over HTTPS only and verifies it.
+;; Raises on a network or verification failure.
+(define (fetch-verified-manifest url)
+  ;; The trust path starts at the URL: TLS-only is not a scheme check,
+  ;; and a config override pointing at http:// would downgrade the whole
+  ;; chain silently.
+  (unless (string-prefix? url "https://")
+    (error 'check-update-signed "update manifest URL must use HTTPS"))
+  (define in (get-pure-port (string->url url)
+                            '("User-Agent: Canal-Updater/1")
+                            #:redirections 10))
+  (dynamic-wind
+    void
+    (lambda ()
+      ;; Bound the read, not just the verdict: checking the size after
+      ;; port->bytes would let a hostile server stream unbounded bytes
+      ;; into memory before the cap ever runs.
+      (define cap (* 4 1024 1024))
+      (define payload
+        (let loop ([acc (open-output-bytes)] [total 0])
+          (define buffer (make-bytes 65536))
+          (define count (read-bytes-avail! buffer in))
+          (cond
+            [(eof-object? count) (get-output-bytes acc)]
+            [else
+             (define next (+ total count))
+             (when (> next cap)
+               (error 'check-update-signed "update manifest exceeds 4 MiB"))
+             (write-bytes buffer acc 0 count)
+             (loop acc next)])))
+      (verify-manifest-signature (open-input-bytes payload)))
+    (lambda () (close-input-port in))))
+
+;; The verified manifest: the edge first, GitHub when the edge cannot be
+;; reached or answers something that does not verify. A configured override
+;; (tests, local end-to-end runs) gets one attempt.
+(define (fetch-manifest)
+  (if (manifest-override)
+      (fetch-verified-manifest (string-append (manifest-url) "/update-manifest.json"))
+      (with-handlers
+          ([exn:fail?
+            (lambda (_)
+              (fetch-verified-manifest
+               (string-append github-release-base "/latest/download/update-manifest.json")))])
+        (fetch-verified-manifest (string-append (manifest-url) "/update-manifest.json")))))
 
 ;; ---------- crypto primitives (libcrypto FFI, no CLI) ----------
 
@@ -134,37 +192,7 @@
       [(aarch64 arm64) 'arm64]
       [else 'x64]))
   (with-handlers ([exn:fail? (lambda (_) #f)])
-    (define url (string-append (manifest-url) "/update-manifest.json"))
-    ;; The trust path starts at the URL: TLS-only is not a scheme check,
-    ;; and a config override pointing at http:// would downgrade the whole
-    ;; chain silently.
-    (unless (string-prefix? url "https://")
-      (error 'check-update-signed "update manifest URL must use HTTPS"))
-    (define in (get-pure-port (string->url url)
-                              '("User-Agent: Canal-Updater/1")
-                              #:redirections 10))
-    (define manifest
-      (dynamic-wind
-        void
-        (lambda ()
-          ;; Bound the read, not just the verdict: checking the size after
-          ;; port->bytes would let a hostile server stream unbounded bytes
-          ;; into memory before the cap ever runs.
-          (define cap (* 4 1024 1024))
-          (define payload
-            (let loop ([acc (open-output-bytes)] [total 0])
-              (define buffer (make-bytes 65536))
-              (define count (read-bytes-avail! buffer in))
-              (cond
-                [(eof-object? count) (get-output-bytes acc)]
-                [else
-                 (define next (+ total count))
-                 (when (> next cap)
-                   (error 'check-update-signed "update manifest exceeds 4 MiB"))
-                 (write-bytes buffer acc 0 count)
-                 (loop acc next)])))
-          (verify-manifest-signature (open-input-bytes payload)))
-        (lambda () (close-input-port in))))
+    (define manifest (fetch-manifest))
     (define config
       (updater-config app-identifier
                       current-version
