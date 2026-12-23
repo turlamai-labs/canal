@@ -72,8 +72,11 @@ jobs:
       - name: Engine tests
         run: raco test shared/engine/
 
-      - name: App module tests
-        run: raco test main.rkt shared/engine/main.rkt app/cli.rkt
+      - name: App module tests + agent contract
+        run: |
+          raco test main.rkt shared/engine/main.rkt app/cli.rkt app/agent-contract-test.rkt
+          # the committed operation table must match the code
+          racket app/operations.rkt --markdown | diff -u docs/AGENT-OPERATIONS.md -
 
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json

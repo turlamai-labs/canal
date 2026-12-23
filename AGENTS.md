@@ -20,13 +20,23 @@ before merging an API change.
 - Token/几何值真源 = `design/prototype/shared.css`（原型落地后生效）；`design/DESIGN.md` 只记语义名、用途与决策。
 - 改界面先改原型再改代码（tlai-product）；动共享层（design/、shared/）先 issue 声明，同 commit 落契约。
 
+## Agent 入口（平台与入口表）
+
+| 入口 | 平台 | 目录 | 形态 | 用例范围 |
+|---|---|---|---|---|
+| CLI `racket app/cli.rkt <dump\|record\|replay>` | Linux / macOS / Windows | `app/cli.rkt` | 一次性、离线、确定性 JSON；退出码 0 成功 · 2 用法 · 3 DBC/日志/IO | 离线 tick 面转储、行日志记录与回放 |
+| MCP `racket app/mcp.rkt`（stdio） | Linux（SocketCAN 最厚）/ macOS | `app/mcp.rkt`，工具表 `app/mcp-tools.rkt` | 常驻会话：observe / simulate / diagnose 需要跨调用保持总线 | 连接、发送、观察、编解码、Restbus、记录回放、DBC、诊断、ODX、DoIP、LIN |
+
+- 操作表真源 = `app/operations.rkt`（用例组、入口、输入、输出、权限），文档 `docs/AGENT-OPERATIONS.md` 由它生成；`app/agent-contract-test.rkt` 校验三件事：MCP `tools/list` 与表的 MCP 行一致、CLI 子命令与表的 CLI 行一致、文档与代码一致。
+- 新增 MCP 工具或 CLI 子命令时同 PR 补 `app/operations.rkt` 的分组与权限，并重新生成文档（`racket app/operations.rkt --markdown > docs/AGENT-OPERATIONS.md`）。
+
 ## Verification floor
 
 - `raco test shared/engine/` — engine unit tests。
 - `raco glaze schema check --json` — API 变更零破坏。
 - `raco make main.rkt` — 入口可编译。
 - 前端 chrome 文案 `public/i18n.js` 与引擎侧 `shared/i18n/` 键位对齐（中英同源），两表同 PR 维护。
-- Agent 面（CLI/MCP，P1 落地）的验收门禁：确定性 JSON、退出码不撒谎、失败证据有界——以契约测试落地，不以 Racket 单测替代。
+- Agent 面（CLI/MCP，P1 落地）的验收门禁：确定性 JSON、退出码不撒谎、失败证据有界——以契约测试落地，不以 Racket 单测替代：`raco test app/agent-contract-test.rkt`（含 MCP tools/list 与操作表一致、文档无漂移）。
 
 ## 常用命令
 
@@ -36,6 +46,7 @@ raco pkg install --auto --no-docs --skip-installed \
 raco pkg install --auto --no-docs --skip-installed crypto
 raco make main.rkt
 raco test shared/engine/
+raco test app/agent-contract-test.rkt
 raco glaze schema check --json
 bash scripts/check-release-version.sh
 ```

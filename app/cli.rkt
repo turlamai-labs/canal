@@ -189,6 +189,10 @@
   (eprintf
    "       canal replay --log <path> [--dbc <path>] [--limit <n>]\n"))
 
+;; The CLI half of the agent operation table (app/operations.rkt).
+(define CLI-COMMANDS '("dump" "record" "replay"))
+(provide CLI-COMMANDS main)
+
 ;; argv parsing stays hand-rolled and total: unknown flags or missing
 ;; values answer usage + exit 2; numbers must parse; per-command required
 ;; flags are enforced before the command runs.
