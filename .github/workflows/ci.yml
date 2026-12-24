@@ -25,7 +25,7 @@ jobs:
       # Family pin: the tagged glaze release this slice was built against
       # (same pin as the bitsmith/termpilot pipelines at v0.19.0).
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)
@@ -35,23 +35,23 @@ jobs:
       # Family pin: the dbc commit this slice was built against (same pin
       # as the release legs; the engine decodes against it).
       - name: Install dbc
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
       # Family pin: the diag commit this slice was built against (the
       # diagnostics protocol layers — ISO-TP/UDS — shared with the
       # flasher seat).
       - name: Install diag
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/diag.git#83331460b075835c6894fd0b52a6372bea561dac
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/diag.git#83331460b075835c6894fd0b52a6372bea561dac
 
       # Family pin: the odx commit this slice was built against (the
       # diagnostic database format layer — ISO 22901 2.x reading).
       - name: Install odx
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/odx.git#082d8b222dab8ddcfe77ba2bf946a7bc40123ffb
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/odx.git#082d8b222dab8ddcfe77ba2bf946a7bc40123ffb
 
       # Family pin: the doip commit this slice was built against (the
       # automotive Ethernet diagnostic transport).
       - name: Install doip
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/doip.git#acf0d730eb9784e7cfc4774f906187ab6b8bc803
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/doip.git#acf0d730eb9784e7cfc4774f906187ab6b8bc803
 
       - name: Version consistency
         run: bash scripts/check-release-version.sh

@@ -4,7 +4,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/turlamai/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![CI](https://github.com/turlamai-labs/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai-labs/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 > **Development preview — first loop runs.** The P1 observe seed is live and CI-verified: a virtual-bus engine (bounded latest-wins ring, counted overflow, cursor polling), DBC decode through the family codec, a workbench trace view over the real routes in the desktop window, and a headless deterministic CLI. First-run acceptance runs against the real WebView (`verify.rkt`; burst leg at 8 000 msg/s). No installers are published yet; hardware adapters, diagnostics and the MCP face land with the phased slices below.
 
@@ -34,10 +34,10 @@ Declared platforms: Linux (the deep path — SocketCAN and `vcan` CI), macOS and
 No release assets are published yet. Build and run the skeleton from source (Racket, then glaze and crypto):
 
 ```bash
-git clone https://github.com/turlamai/canal.git
+git clone https://github.com/turlamai-labs/canal.git
 cd canal
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+  git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 raco pkg install --auto --no-docs --skip-installed crypto
 raco make main.rkt
 racket main.rkt

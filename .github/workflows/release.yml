@@ -74,7 +74,7 @@ jobs:
           distribution: full
 
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)
@@ -83,7 +83,7 @@ jobs:
 
       # the packaged engine decodes against the dbc package (same pin as CI)
       - name: Install dbc
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
       # The installer toolchains glaze degrades across: dpkg-deb is stock
       # on ubuntu runners, rpmbuild comes from apt, appimagetool ships as
@@ -233,7 +233,7 @@ jobs:
           distribution: full
 
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)
@@ -242,7 +242,7 @@ jobs:
 
       # the packaged engine decodes against the dbc package (same pin as CI)
       - name: Install dbc
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
       - name: App icon (icns from icon-512.png)
         run: |
@@ -418,7 +418,7 @@ jobs:
           distribution: full
 
       - name: Install glaze
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 
       # the updater verifies manifests through the crypto package (libcrypto
       # FFI bundled with the Racket distribution)
@@ -427,7 +427,7 @@ jobs:
 
       # the packaged engine decodes against the dbc package (same pin as CI)
       - name: Install dbc
-        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
+        run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/dbc.git#dad35f0dac28b3e64da902b2654931285ac7ec7e
 
       # WiX pinned to v5.0.2 like the taskly/termpilot/bitsmith release
       # pipelines: v7 gates builds behind the OSMF EULA acceptance
@@ -514,7 +514,7 @@ jobs:
 
       - name: Install glaze and crypto
         run: |
-          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79 crypto
+          raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79 crypto
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4

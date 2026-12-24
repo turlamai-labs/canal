@@ -3,7 +3,7 @@
 ;; Online update check — the family pattern (termpilot, hackdigest,
 ;; bitsmith), notify-and-open edition. The backend fetches and verifies
 ;; the Ed25519-signed update manifest published as a release asset
-;; (github.com/turlamai/canal/releases/latest/download/update-manifest.json),
+;; (github.com/turlamai-labs/canal/releases/latest/download/update-manifest.json),
 ;; and the frontend toast reports the verdict. Nothing is ever downloaded
 ;; or installed: the upgrade mechanism stays in the user's hands on an
 ;; installer — what this module provides is the trust chain (a signature
@@ -62,7 +62,7 @@
   "MCowBQYDK2VwAyEAoUqk/s8teHCAgY5uxe8Y5/Y2xWSqHNafH55UpUtUGSU=")
 
 (define release-page-base
-  "https://github.com/turlamai/canal/releases")
+  "https://github.com/turlamai-labs/canal/releases")
 
 ;; The release pipeline pins artifact URLs to the concrete tag; the
 ;; manifest itself lives at the moving "latest" location.
@@ -75,8 +75,8 @@
 ;; China. The edge is tried first and GitHub remains the fallback; nothing
 ;; about trust changes, because the manifest signature and the artifact
 ;; SHA-256 are verified whichever host delivered the bytes.
-(define edge-release-base "https://dl.jrtx.site/turlamai/canal/releases")
-(define github-release-base "https://github.com/turlamai/canal/releases")
+(define edge-release-base "https://dl.jrtx.site/turlamai-labs/canal/releases")
+(define github-release-base "https://github.com/turlamai-labs/canal/releases")
 
 (define (manifest-override)
   (define override (getenv "CANAL_UPDATE_MANIFEST"))
