@@ -14,7 +14,7 @@
 #   openssl pkey -in <key> -pubout -outform DER | openssl base64 -A \
 #     | ./keys set canal UPDATE_ED25519_PUBLIC_KEY_B64 -
 #   ./keys set canal UPDATE_KEY_ID canal-2026-12
-#   gh secret set UPDATE_ED25519_PRIVATE_KEY --repo turlamai/canal < <key>
+#   gh secret set UPDATE_ED25519_PRIVATE_KEY --repo turlamai-labs/canal < <key>
 #   rm <key>          # 散件即到即收 — secrets.ini is the only long-term home
 #
 # The public key is printed as base64 (SubjectPublicKeyInfo DER) for

@@ -4,7 +4,7 @@
 
 **简体中文** · [English](README.md)
 
-[![CI](https://github.com/turlamai/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![CI](https://github.com/turlamai-labs/canal/actions/workflows/ci.yml/badge.svg)](https://github.com/turlamai-labs/canal/actions/workflows/ci.yml) [![Racket](https://img.shields.io/badge/Racket-9F1D20?logo=racket&logoColor=white)](https://racket-lang.org/) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 > **开发预览——第一环已能跑。** P1 观测种子已上线并由 CI 验证：虚拟总线引擎（有界 latest-wins 环、可计数溢出、cursor 轮询）、家族 DBC 解码、桌面窗口里接真实路由的工作台 trace 面、无头确定性 CLI。首任务验收直接跑在真 WebView 上（`verify.rkt`；压测腿 8 000 msg/s）。尚未发布安装包；硬件适配、诊断栈与 MCP 面按下方分期落地。
 
@@ -34,10 +34,10 @@
 尚未发布任何 release 资产。从源码构建并运行骨架（先装 Racket，再装 glaze 与 crypto）：
 
 ```bash
-git clone https://github.com/turlamai/canal.git
+git clone https://github.com/turlamai-labs/canal.git
 cd canal
 raco pkg install --auto --no-docs --skip-installed \
-  git+https://github.com/turlamai/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
+  git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
 raco pkg install --auto --no-docs --skip-installed crypto
 raco make main.rkt
 racket main.rkt

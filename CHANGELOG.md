@@ -18,7 +18,7 @@ Unreleased project skeleton — established at 立项 (project initiation).
 ### Added
 
 - **DoIP 座位（P3 车用以太网传输）+ 家族包 `doip` 立项（github.com/
-  turlamai/doip，acf0d73，AGPL-3.0）**: 纯 Racket ISO 13400-2 传输层，
+  turlamai-labs/doip，acf0d73，AGPL-3.0）**: 纯 Racket ISO 13400-2 传输层，
   自 FlashPilot 实测实现抽取并解 wire 缠绕——刷写引擎与 UDS 处理器
   留产品侧，模拟实体改**注入式处理器**（请求→(响应 . 延迟ms)，#f 沉
   默）。四模块：frame（字节忠实帧编解码 + 名字面）、wire（TCP 客户
@@ -33,7 +33,7 @@ Unreleased project skeleton — established at 立项 (project initiation).
   （44 工具）。DoIP 座位独立于 CAN 总线与诊断会话（以太网不是
   CAN）。FlashPilot 迁移 require doip 排它自家仓切片。
 
-- **ODX 符号层（P3 诊断目录）+ 家族包 `odx` 立项（github.com/turlamai/
+- **ODX 符号层（P3 诊断目录）+ 家族包 `odx` 立项（github.com/turlamai-labs/
   odx，082d8b2，AGPL-3.0）**: 纯 Racket ISO 22901 2.x 读取器——
   DIAG-LAYER-CONTAINER 的 BASE/ECU 变体、DIAG-SERVICE 目录（短名/
   请求响应引用/语义）、REQUEST/RESPONSE 参数布局（语义/字节位/位长；
@@ -130,7 +130,7 @@ Unreleased project skeleton — established at 立项 (project initiation).
   炸 u8 转换）。441 测试绿；schema 收编四追加命令、无 breaking。
 
 - **家族诊断绑定（P3 第一块产品面地基）**: `shared/engine/diagbus.rkt`
-  ——拉环↔推监听桥。家族 `diag` 包（新仓 github.com/turlamai/diag）的
+  ——拉环↔推监听桥。家族 `diag` 包（新仓 github.com/turlamai-labs/diag）的
   ISO-TP/UDS 层说 gen:can-bus（推监听），Canal 引擎是拉环（游标轮
   询）；本适配器为每个视图起一个泵线程，从私有游标轮询环并把每个保
   留帧交给监听器——家族协议栈跑在 trace/记录器/统计所见的**同一个
