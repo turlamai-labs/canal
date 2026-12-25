@@ -212,8 +212,6 @@ jobs:
         include:
           - arch: arm64
             runner: [self-hosted, macos-vmpal]
-          - arch: x64
-            runner: [self-hosted, macos-vmpal]
     steps:
       - uses: actions/checkout@v4
 
