@@ -30,9 +30,14 @@
     margin-top: 64px;
     display: flex;
     justify-content: center;
+    min-width: 0;
 }
 .code-window {
     width: min(760px, 100%);
+    /* A flex item's automatic minimum is its content width; without
+       this the preformatted output pushes the window past the viewport. */
+    min-width: 0;
+    max-width: 100%;
     background: #1E1A16;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: var(--kit-radius-l);
@@ -94,6 +99,13 @@
 .support-table td { color: var(--kit-text); }
 @media (max-width: 700px) {
     .support-table th, .support-table td { padding: 10px 8px; font-size: 14px; }
+}
+/* Narrow phones: fix the column widths to the container so the header
+   wraps instead of forcing the table wider than the viewport. */
+@media (max-width: 480px) {
+    .support-table { table-layout: fixed; }
+    .support-table th { width: 32%; white-space: normal; overflow-wrap: anywhere; }
+    .support-table td { overflow-wrap: anywhere; }
 }
 
 /* ---------- Honest-limits callout ---------- */
