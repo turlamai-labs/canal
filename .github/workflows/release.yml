@@ -19,7 +19,7 @@ permissions:
 jobs:
   validate:
     name: Validate release tag
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - name: Check tag matches VERSION, engine app-version, and CHANGELOG
@@ -51,7 +51,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: ubuntu-latest, racket-arch: x64 }
+          - { arch: x64, runner: [self-hosted, linux, x64], racket-arch: x64 }
           - { arch: arm64, runner: ubuntu-24.04-arm, racket-arch: arm64 }
     steps:
       - uses: actions/checkout@v4
@@ -64,14 +64,6 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          # Each leg builds the architecture it will package (family
-          # convention, macos leg pattern).
-          architecture: ${{ matrix.racket-arch }}
-          version: stable
-          distribution: full
 
       - name: Install glaze
         run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
@@ -224,17 +216,10 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - uses: Bogdanp/setup-racket@v1.15
-        if: runner.os != 'macOS'
-        with:
-          architecture: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
-          version: stable
-          distribution: full
-      - name: Use Racket on the shared macOS runner
-        if: runner.os == 'macOS'
+      - name: Use the Racket preinstalled on the shared runner
         shell: bash
         run: |
-          # Racket is preinstalled in the VMPal macOS virtual machine.
+          # Racket is preinstalled on every shared self-hosted runner.
           version="stable"
           case "$version" in stable|current) version=9.3 ;; esac
           echo "$HOME/tools/racket-$version/bin" >> "$GITHUB_PATH"
@@ -412,7 +397,7 @@ jobs:
   windows:
     name: Windows package
     needs: validate
-    runs-on: windows-latest
+    runs-on: [self-hosted, windows, x64]
     steps:
       - uses: actions/checkout@v4
 
@@ -425,11 +410,6 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
 
       - name: Install glaze
         run: raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79
@@ -511,7 +491,7 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [linux, macos, windows]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
@@ -521,11 +501,6 @@ jobs:
 
       # Signing the update feed needs the same racket the app ships with
       # (glaze/update schema structs + the crypto package's libcrypto FFI).
-      - uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
-
       - name: Install glaze and crypto
         run: |
           raco pkg install --auto --no-docs --skip-installed git+https://github.com/turlamai-labs/glaze.git#e2731a3a1440c9cf705f2c0e77b945a3dec05e79 crypto
