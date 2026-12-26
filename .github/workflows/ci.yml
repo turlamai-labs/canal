@@ -12,21 +12,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-vmpal]
+        os: [[self-hosted, linux, x64], macos-vmpal]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: Bogdanp/setup-racket@v1.15
-        if: runner.os != 'macOS'
-        with:
-          version: stable
-          distribution: full
-      - name: Use Racket on the shared macOS runner
-        if: runner.os == 'macOS'
+      - name: Use the Racket preinstalled on the shared runner
         shell: bash
         run: |
-          # Racket is preinstalled in the VMPal macOS virtual machine.
+          # Racket is preinstalled on every shared self-hosted runner.
           version="stable"
           case "$version" in stable|current) version=9.3 ;; esac
           echo "$HOME/tools/racket-$version/bin" >> "$GITHUB_PATH"
@@ -104,7 +98,7 @@ jobs:
     # public/shared.css is a verbatim copy of the token truth source
     # (design/prototype/shared.css). The design-sync gate turns on with
     # the first UI slice: the copy must not drift from the truth.
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - name: Token copy in sync
