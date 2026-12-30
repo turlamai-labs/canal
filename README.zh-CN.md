@@ -43,7 +43,7 @@ raco make main.rkt
 racket main.rkt
 ```
 
-发布后每个 tag 携带家族资产集（Linux `deb/rpm/AppImage/flatpak/tar.gz` ×2 架构、macOS `DMG/zip` ×2、Windows `MSI/zip`）、一份聚合 `SHA256SUMS`，以及由内建 updater 验签的 Ed25519 签名 `update-manifest.json`。
+发布后每个 tag 携带家族资产集（Linux `deb/rpm/AppImage/flatpak/tar.gz` ×2 架构、macOS `DMG/zip`（Apple Silicon）、Windows `MSI/zip`）、一份聚合 `SHA256SUMS`，以及由内建 updater 验签的 Ed25519 签名 `update-manifest.json`。
 
 ## 文档语言
 

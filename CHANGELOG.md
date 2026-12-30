@@ -7,6 +7,10 @@ this file's release section.
 
 ## [Unreleased]
 
+### Changed
+
+- macOS is Apple Silicon only: the release workflow builds and verifies the arm64 package alone and the READMEs describe the macOS assets as `DMG/zip` (Apple Silicon). No Intel macOS package is produced.
+
 ### Added
 
 - Agent operation table (#4): pp/operations.rkt lists every use case an agent can reach with its surface (CLI / MCP), inputs, output and permission; docs/AGENT-OPERATIONS.md is generated from it. pp/agent-contract-test.rkt pins the family gates — MCP 	ools/list equals the table, CLI subcommands equal the table, the document has no drift, exit codes 0/2/3, bounded failure evidence. The MCP tool table moved to the pure module pp/mcp-tools.rkt so both the server and the operation table read one copy. AGENTS.md registers the agent entries.
