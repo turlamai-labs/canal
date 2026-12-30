@@ -43,7 +43,7 @@ raco make main.rkt
 racket main.rkt
 ```
 
-When releases exist, each tag ships the family asset set (Linux `deb/rpm/AppImage/flatpak/tar.gz` ×2 architectures, macOS `DMG/zip` ×2, Windows `MSI/zip`) plus a single aggregate `SHA256SUMS` and an Ed25519-signed `update-manifest.json` verified by the built-in updater.
+When releases exist, each tag ships the family asset set (Linux `deb/rpm/AppImage/flatpak/tar.gz` ×2 architectures, macOS `DMG/zip` (Apple Silicon), Windows `MSI/zip`) plus a single aggregate `SHA256SUMS` and an Ed25519-signed `update-manifest.json` verified by the built-in updater.
 
 ## Documentation languages
 
