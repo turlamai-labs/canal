@@ -16,7 +16,7 @@ before merging an API change.
 
 - 产品定位、选线、分期与待实测项 = `docs/PRODUCT.md`（立项决策真源）。
 - 引擎真源 = `shared/engine/`；引擎 API 契约 = `glaze-schema.json`（改动前跑 schema check）。
-- 实现界面以 `design/prototype/` 为准（原型切片待建，见 `design/DESIGN.md` 退出条件）：对照 HTML/CSS/JS 与实物截图验收，不依赖散文复述。
+- 实现界面以 `design/prototype/` 为准（原型切片按 `design/DESIGN.md` 退出条件推进）：对照 HTML/CSS/JS 与实物截图验收，不依赖散文复述。
 - Token/几何值真源 = `design/prototype/shared.css`（原型落地后生效）；`design/DESIGN.md` 只记语义名、用途与决策。
 - 改界面先改原型再改代码（tlai-product）；动共享层（design/、shared/）先 issue 声明，同 commit 落契约。
 
