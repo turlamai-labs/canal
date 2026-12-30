@@ -87,6 +87,10 @@ jobs:
       - name: Schema check (zero breaking)
         run: raco glaze schema check --json
 
+      - name: Release version alignment
+        run: raco glaze check-release-version --carrier VERSION
+      - name: Updater trust-root test
+        run: raco test tests/update-test.rkt
       - name: Entry module compiles
         run: raco make main.rkt
 
