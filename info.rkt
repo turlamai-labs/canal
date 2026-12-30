@@ -1,5 +1,7 @@
 #lang info
 
+(define name "canal")
+
 ;; Version carriers read by `raco glaze check-release-version`. Keep
 ;; `version`, `release-version`, VERSION and the CHANGELOG heading in sync;
 ;; the release preflight refuses to tag otherwise.
